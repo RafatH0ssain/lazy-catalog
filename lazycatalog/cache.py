@@ -64,7 +64,7 @@ class Cache:
         self.data.setdefault("watchlist", {})
 
     @classmethod
-    def load(cls, path: Path) -> "Cache":
+    def load(cls, path: Path, readonly: bool = False) -> "Cache":
         if not path.is_file():
             return cls(path)
         try:
@@ -73,10 +73,11 @@ class Cache:
         except (json.JSONDecodeError, OSError):
             # A corrupt cache is recoverable: everything in it can be rebuilt.
             # Keep the bad file for inspection rather than deleting it silently.
-            try:
-                path.replace(path.with_suffix(".json.corrupt"))
-            except OSError:
-                pass
+            if not readonly:
+                try:
+                    path.replace(path.with_suffix(".json.corrupt"))
+                except OSError:
+                    pass
             return cls(path)
         return cls(path, data)
 

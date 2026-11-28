@@ -251,6 +251,9 @@ def title_path(cfg: Dict[str, Any], record: Dict[str, Any]) -> Optional[Path]:
     A cached root is only trusted when it is one of the configured roots: a
     stale or hand-edited cache must never point outside them. A record from an
     older cache has no root, so find the title in the first root that has it.
+    A server root reached over a mounted share has a different path but the
+    same folder name here; when exactly one configured root has that name, the
+    title is looked up there. The result is always inside a configured root.
     """
     roots = config.library_roots(cfg)
     key = record["key"]
@@ -260,6 +263,9 @@ def title_path(cfg: Dict[str, Any], record: Dict[str, Any]) -> Optional[Path]:
         for root in roots:
             if root.resolve() == wanted:
                 return root / key
+        named = [root for root in roots if root.name == Path(str(stored)).name]
+        if len(named) == 1:
+            return named[0] / key
         return None
     for root in roots:
         candidate = root / key

@@ -547,6 +547,9 @@ def cmd_serve(args: argparse.Namespace) -> int:
         raise
 
     _say("Serving {}  Ctrl+C stops.".format(url))
+    if cfg.get("remote_url"):
+        _say("Playing in {}; deletes and watched changes go to {}".format(
+            cfg.get("player") or "VLC", cfg["remote_url"]))
     show()
     try:
         server.serve_forever()

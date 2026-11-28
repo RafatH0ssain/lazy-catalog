@@ -1,5 +1,6 @@
 import json
 import os
+import socket
 import tempfile
 import threading
 import unittest
@@ -7,9 +8,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 from lazycatalog import catalog, config, serve
-from lazycatalog.cache import Cache
+from lazycatalog.cache import Cache, new_record
 
 
 def make(root: Path, rel: str, size: int = 1024) -> Path:
@@ -20,6 +22,8 @@ def make(root: Path, rel: str, size: int = 1024) -> Path:
 
 
 class ServeTestBase(unittest.TestCase):
+    api_token = ""
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name) / "TV"
@@ -27,14 +31,20 @@ class ServeTestBase(unittest.TestCase):
         make(self.root, "Her (2013)/Her.mp4")
         make(self.root, "Dogma (1999)/Dogma.mkv")
         make(self.root, "Outside/secret.mp4")   # sits outside the library below
-        self.cfg = dict(config.DEFAULTS, library_path=str(self.root))
+        self.cfg = dict(config.DEFAULTS, library_path=str(self.root),
+                        api_token=self.api_token)
         catalog.update(self.cfg, settle_rounds=0)
 
+        self.launched = []
         self.trashed = []
         self.server, self.url, self.token = serve.start(
-            self.cfg, 0, trasher=self._fake_trash)
+            self.cfg, 0, launcher=self._fake_launch, trasher=self._fake_trash)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
+
+    def _fake_launch(self, path):
+        self.launched.append(path)
+        return True, "Playing {} in VLC".format(path.name)
 
     def _fake_trash(self, path, trash_dir):
         self.trashed.append(path)
@@ -107,10 +117,8 @@ class DeleteEndpointTest(ServeTestBase):
         self.assertIn("isn't in the catalogue", body["error"])
 
     def test_unknown_endpoints_are_not_served(self):
-        for path in ("shutdown", "play"):
-            with self.subTest(path=path):
-                status, _ = self.post(path, {"key": "Her (2013)"})
-                self.assertEqual(status, 404)
+        status, _ = self.post("shutdown", {"key": "Her (2013)"})
+        self.assertEqual(status, 404)
 
 
 class WatchedEndpointTest(ServeTestBase):
@@ -262,6 +270,226 @@ class PrimaryVideoTest(unittest.TestCase):
     def test_a_folder_with_no_video_has_no_playable_file(self):
         make(self.root, "Empty (2020)/readme.txt")
         self.assertIsNone(self._record("Empty (2020)")["video"])
+
+
+class PlayEndpointTest(ServeTestBase):
+    def test_a_valid_key_launches_the_file(self):
+        status, body = self.post("play", {"key": "Her (2013)"})
+        self.assertEqual(status, 200)
+        self.assertTrue(body["ok"])
+        self.assertEqual(self.launched[0].name, "Her.mp4")
+
+    def test_without_the_token_nothing_launches(self):
+        status, body = self.post("play", {"key": "Her (2013)"}, token="wrong")
+        self.assertEqual(status, 403)
+        self.assertEqual(self.launched, [])
+
+    def test_a_foreign_origin_is_refused(self):
+        status, body = self.post("play", {"key": "Her (2013)"},
+                                 origin="https://evil.example")
+        self.assertEqual(status, 403)
+        self.assertEqual(self.launched, [])
+
+    def test_an_unknown_key_launches_nothing(self):
+        status, body = self.post("play", {"key": "Not In The Catalogue"})
+        self.assertEqual(status, 409)
+        self.assertIn("isn't in the catalogue", body["error"])
+        self.assertEqual(self.launched, [])
+
+    def test_the_endpoint_takes_keys_not_paths(self):
+        for attempt in ("../Outside/secret.mp4", "/etc/passwd",
+                        "Her (2013)/../../Outside/secret.mp4"):
+            with self.subTest(attempt=attempt):
+                status, _ = self.post("play", {"key": attempt})
+                self.assertEqual(status, 409)
+        self.assertEqual(self.launched, [])
+
+    def test_a_deleted_file_reports_rather_than_launching(self):
+        (self.root / "Her (2013)" / "Her.mp4").unlink()
+        status, body = self.post("play", {"key": "Her (2013)"})
+        self.assertEqual(status, 409)
+        self.assertIn("moved or been deleted", body["error"])
+
+    def test_a_title_with_no_video_reports_clearly(self):
+        cache = self.cache()
+        record = new_record("Empty", "Empty", 2000, "film")
+        record["status"] = "ready"
+        cache.put(record)
+        cache.save()
+        status, body = self.post("play", {"key": "Empty"})
+        self.assertEqual(status, 409)
+        self.assertIn("No video file", body["error"])
+
+
+class PlayDisabledTest(unittest.TestCase):
+    def test_play_is_404_without_a_launcher_on_non_darwin(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "TV"
+            root.mkdir()
+            make(root, "Her (2013)/Her.mp4")
+            cfg = dict(config.DEFAULTS, library_path=str(root))
+            catalog.update(cfg, settle_rounds=0)
+            with mock.patch.object(serve.sys, "platform", "linux"):
+                server, url, token = serve.start(cfg, 0, jellyfin_lookup=lambda: {})
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                request = urllib.request.Request(
+                    url + "play", data=json.dumps({"key": "Her (2013)"}).encode(),
+                    headers={"Content-Type": "application/json",
+                             "X-Lazy-Token": token}, method="POST")
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(request, timeout=5)
+                self.assertEqual(ctx.exception.code, 404)
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=5)
+
+
+class ApiTokenTest(ServeTestBase):
+    api_token = "s3cret"
+
+    def test_the_api_token_is_accepted(self):
+        status, body = self.post("watched",
+                                 {"key": "Her (2013)", "watched": True},
+                                 token="s3cret")
+        self.assertEqual(status, 200)
+        self.assertTrue(body["ok"])
+        self.assertTrue(self.cache().get("Her (2013)")["watched"])
+
+    def test_a_wrong_token_is_refused(self):
+        status, _ = self.post("watched",
+                              {"key": "Her (2013)", "watched": True},
+                              token="wrong")
+        self.assertEqual(status, 403)
+        self.assertFalse(self.cache().get("Her (2013)")["watched"])
+
+
+class EmptyApiTokenTest(ServeTestBase):
+    def test_an_empty_token_is_refused_when_no_api_token_is_configured(self):
+        status, _ = self.post("watched",
+                              {"key": "Her (2013)", "watched": True}, token="")
+        self.assertEqual(status, 403)
+        self.assertFalse(self.cache().get("Her (2013)")["watched"])
+
+
+class ClientModeTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        base = Path(self.tmp.name)
+        self.remote_root = base / "remote" / "TV"
+        self.client_root = base / "client" / "TV"
+        make(self.remote_root, "Her (2013)/Her.mp4")
+        make(self.client_root, "Her (2013)/Her.mp4")
+        self.remote_cfg = dict(config.DEFAULTS, library_path=str(self.remote_root),
+                               api_token="s3cret")
+        self.client_cfg = dict(config.DEFAULTS, library_path=str(self.client_root),
+                               api_token="s3cret")
+        catalog.update(self.remote_cfg, settle_rounds=0)
+        catalog.update(self.client_cfg, settle_rounds=0)
+
+        self.remote_trashed = []
+        self.client_trashed = []
+        self.remote_server, self.remote_url, _ = serve.start(
+            self.remote_cfg, 0, trasher=self._remote_trash,
+            jellyfin_lookup=lambda: {})
+        self.client_server, self.client_url, _ = serve.start(
+            dict(self.client_cfg, remote_url=self.remote_url.rstrip("/")), 0,
+            trasher=self._client_trash, jellyfin_lookup=lambda: {})
+        self.threads = [threading.Thread(target=s.serve_forever, daemon=True)
+                        for s in (self.remote_server, self.client_server)]
+        for thread in self.threads:
+            thread.start()
+
+    def _remote_trash(self, path, trash_dir):
+        self.remote_trashed.append(path)
+        return True, "Moved to {}".format(trash_dir)
+
+    def _client_trash(self, path, trash_dir):
+        self.client_trashed.append(path)
+        return True, "Moved to {}".format(trash_dir)
+
+    def tearDown(self):
+        for server in (self.remote_server, self.client_server):
+            server.shutdown()
+            server.server_close()
+        for thread in self.threads:
+            thread.join(timeout=5)
+        self.tmp.cleanup()
+
+    def post(self, path, payload, url=None):
+        request = urllib.request.Request(
+            (url or self.client_url) + path.lstrip("/"),
+            data=json.dumps(payload).encode(),
+            headers={"Content-Type": "application/json",
+                     "X-Lazy-Token": "s3cret"}, method="POST")
+        try:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                return response.status, json.loads(response.read())
+        except urllib.error.HTTPError as exc:
+            return exc.code, json.loads(exc.read())
+
+    def cache(self, cfg):
+        return Cache.load(config.state_dir(cfg) / catalog.CACHE_NAME)
+
+    def test_watched_is_written_to_the_remote_not_the_client(self):
+        status, body = self.post("watched", {"key": "Her (2013)", "watched": True})
+        self.assertEqual(status, 200)
+        self.assertTrue(body["ok"])
+        self.assertTrue(self.cache(self.remote_cfg).get("Her (2013)")["watched"])
+        self.assertFalse(self.cache(self.client_cfg).get("Her (2013)")["watched"])
+
+    def test_delete_calls_the_remotes_trasher(self):
+        status, body = self.post("delete", {"key": "Her (2013)"})
+        self.assertEqual(status, 200)
+        self.assertTrue(body["ok"])
+        self.assertEqual([p.name for p in self.remote_trashed], ["Her (2013)"])
+        self.assertEqual(self.client_trashed, [])
+        self.assertIsNone(self.cache(self.remote_cfg).get("Her (2013)"))
+        self.assertIsNotNone(self.cache(self.client_cfg).get("Her (2013)"))
+
+    def test_a_dead_remote_reports_502(self):
+        sock = socket.socket()
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+        sock.close()
+        cfg = dict(self.client_cfg,
+                   remote_url="http://127.0.0.1:{}".format(port))
+        server, url, _ = serve.start(cfg, 0, trasher=self._client_trash,
+                                     jellyfin_lookup=lambda: {})
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            status, body = self.post("watched",
+                                     {"key": "Her (2013)", "watched": True},
+                                     url=url)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+        self.assertEqual(status, 502)
+        self.assertIn("Couldn't reach", body["error"])
+        self.assertEqual(self.client_trashed, [])
+
+
+class MissingCacheTest(unittest.TestCase):
+    def test_get_without_a_cache_replies_503(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = dict(config.DEFAULTS, library_path=str(Path(tmp) / "TV"))
+            server, url, _ = serve.start(cfg, 0, jellyfin_lookup=lambda: {})
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(url, timeout=5)
+                html = ctx.exception.read().decode()
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=5)
+            self.assertEqual(ctx.exception.code, 503)
+            self.assertIn("share is mounted", html)
 
 
 if __name__ == "__main__":

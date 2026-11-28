@@ -274,6 +274,22 @@ class MultiRootTest(unittest.TestCase):
         stranger = dict(record, root=str(Path(self.tmp.name) / "elsewhere"))
         self.assertIsNone(catalog.title_path(self.cfg, stranger))
 
+    def test_title_path_falls_back_to_the_root_with_the_same_name(self):
+        record = {"key": "Her (2013)", "root": "/srv/media/movies"}
+        self.assertEqual(catalog.title_path(self.cfg, record),
+                         self.movies / "Her (2013)")
+
+    def test_title_path_needs_exactly_one_root_with_that_name(self):
+        other = Path(self.tmp.name) / "elsewhere" / "movies"
+        other.mkdir(parents=True)
+        cfg = dict(self.cfg, library_paths=[self.movies, self.tv, other])
+        record = {"key": "Her (2013)", "root": "/srv/media/movies"}
+        self.assertIsNone(catalog.title_path(cfg, record))
+
+    def test_title_path_with_a_root_name_matching_nothing_is_refused(self):
+        record = {"key": "Her (2013)", "root": "/srv/media/unknown"}
+        self.assertIsNone(catalog.title_path(self.cfg, record))
+
     def test_delete_moves_the_title_from_its_root_to_the_trash(self):
         cfg = dict(self.cfg, trash_path=str(self.trash_dir))
         ok, message = catalog.delete_by_key(cfg, "Hannibal", trasher=trash.move)

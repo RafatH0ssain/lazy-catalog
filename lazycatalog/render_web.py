@@ -92,6 +92,7 @@ def _payload(record: Dict[str, Any], jellyfin_url: str = "",
         "director": record.get("director") or "",
         "cast": record.get("cast") or [],
         "poster": record.get("poster"),
+        "playable": bool(record.get("video")),
         "jellyfin": jellyfin.link(jellyfin_url, record, jellyfin_ids or {}),
         "tmdb": record.get("tmdb_url"),
         "tech": _tech_line(record),
@@ -117,12 +118,14 @@ def _embed(payload: Any) -> str:
 def render(records: Iterable[Dict[str, Any]], title: str = "The Home Cinema",
            now: Optional[datetime] = None, token: str = "",
            jellyfin_url: str = "",
-           jellyfin_ids: Optional[Dict[str, str]] = None) -> str:
+           jellyfin_ids: Optional[Dict[str, str]] = None,
+           can_play: bool = False) -> str:
     """Render the page.
 
     `token` is supplied only when the page is served by the local helper, and
     it is what enables marking a title watched from its detail view. Opened
     straight off disk there is no token, so that control is simply absent.
+    `can_play` enables the poster play control when this machine can open files.
     """
     records = list(records)
     payload = [_payload(r, jellyfin_url, jellyfin_ids) for r in records]
@@ -151,7 +154,9 @@ def render(records: Iterable[Dict[str, Any]], title: str = "The Home Cinema",
                    "ticking its box in CONTENTS.md.")
     else:
         footer += "Mark something watched by ticking its box in CONTENTS.md."
-    if jellyfin_url:
+    if can_play:
+        footer += " Click a poster in the detail view to play it."
+    elif jellyfin_url:
         footer += " Click a poster to open it in Jellyfin."
 
     return (TEMPLATE.read_text(encoding="utf-8")
@@ -159,4 +164,5 @@ def render(records: Iterable[Dict[str, Any]], title: str = "The Home Cinema",
             .replace("__TITLE__", title)
             .replace("__STATS__", "".join("<span>{}</span>".format(x) for x in ledger))
             .replace("__FOOTER__", footer)
+            .replace("__CANPLAY__", "true" if can_play else "false")
             .replace("__TOKEN__", token))

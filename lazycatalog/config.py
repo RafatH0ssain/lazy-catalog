@@ -49,6 +49,9 @@ DEFAULTS: Dict[str, Any] = {
     # used server-side to resolve titles to their detail pages.
     "jellyfin_url": "",
     "jellyfin_api_key": "",
+    "remote_url": "",
+    "api_token": "",
+    "player": "VLC",
 }
 
 

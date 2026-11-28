@@ -133,9 +133,22 @@ class ControlGatingTest(unittest.TestCase):
         self.assertEqual(data["jellyfin"],
                          "http://jellyfin:8096/web/#/details?id=abc")
 
+    def test_play_is_gated_on_can_play(self):
+        rec = record("Her (2013)", "Her", 2013, video="Her (2013)/Her.mp4")
+        off = render_web.render([rec])
+        on = render_web.render([rec], can_play=True)
+        self.assertIn("const CAN_PLAY = false;", off)
+        self.assertIn("const CAN_PLAY = true;", on)
+        self.assertTrue(payload_of(off)[0]["playable"])
+        self.assertTrue(payload_of(on)[0]["playable"])
+        self.assertFalse(payload_of(render_web.render(
+            [record("x", "X", 2000)]))[0]["playable"])
+        self.assertIn("Click a poster in the detail view to play it.", on)
+        self.assertNotIn("__CANPLAY__", on)
+
     def test_footer_mentions_how_watched_state_is_changed(self):
         self.assertIn("by ticking its box in CONTENTS.md.",
                       render_web.render([]))
         served = render_web.render([], token="abc123")
         self.assertIn("from its detail view", served)
-        self.assertNotIn("VLC", served)
+        self.assertNotIn("Click a poster in the detail view to play it.", served)

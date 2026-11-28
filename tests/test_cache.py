@@ -51,6 +51,13 @@ class CacheTest(unittest.TestCase):
         self.assertEqual(len(cache), 0)
         self.assertTrue(self.path.with_suffix(".json.corrupt").is_file())
 
+    def test_readonly_load_leaves_a_corrupt_file_in_place(self):
+        self.path.write_text("{{{ not json", encoding="utf-8")
+        cache = Cache.load(self.path, readonly=True)
+        self.assertEqual(len(cache), 0)
+        self.assertTrue(self.path.is_file())
+        self.assertFalse(self.path.with_suffix(".json.corrupt").exists())
+
     def test_save_is_atomic_and_leaves_no_temp_file(self):
         cache = Cache.load(self.path)
         cache.put(new_record("a", "A", 2000, "film"))

@@ -236,6 +236,7 @@ dialog[open] { animation: lift .32s var(--ease); }
 .art .play:hover::after, .art .play:focus-visible::after,
 .art .play:hover .cue, .art .play:focus-visible .cue { opacity: 1; }
 .art .play:focus-visible { outline: 2px solid var(--lamp); outline-offset: 3px; }
+.art button.play[aria-busy="true"] .cue, .art button.play[aria-busy="true"]::after { opacity: 1; }
 
 .toast {
   position: fixed; left: 50%; bottom: 30px; transform: translate(-50%, 16px);
@@ -312,6 +313,7 @@ const DATA = __DATA__;
 // Present only when the page is served by the local helper. Without it the
 // read-only page offers no way to change the catalogue.
 const TOKEN = "__TOKEN__";
+const CAN_PLAY = __CANPLAY__;
 const $ = (id) => document.getElementById(id);
 const state = { q: "", sort: "title", unwatched: false, plates: false,
                 kind: null, genres: new Set(), moods: new Set() };
@@ -526,13 +528,39 @@ function toast(message, bad) {
 
 const PLAY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6L19 12z"/></svg>';
 
+async function play(d, button) {
+  if (button.getAttribute("aria-busy") === "true") return;
+  button.setAttribute("aria-busy", "true");
+  const cue = button.querySelector(".cue span");
+  const original = cue ? cue.textContent : "";
+  if (cue) cue.textContent = "Opening";
+  try {
+    const response = await fetch("/play", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Lazy-Token": TOKEN },
+      body: JSON.stringify({ key: d.key }),
+    });
+    const result = await response.json();
+    toast(result.ok ? result.message : result.error, !result.ok);
+  } catch (err) {
+    toast("Couldn't reach the lazy-catalog server.", true);
+  } finally {
+    button.setAttribute("aria-busy", "false");
+    if (cue) cue.textContent = original;
+  }
+}
+
 function openSheet(d) {
   const image = d.poster ? `<img src="${esc(d.poster)}" alt="">`
                          : `<div class="none">${esc(d.title)}</div>`;
-  const art = d.jellyfin
-    ? `<a class="play" href="${esc(d.jellyfin)}" target="_blank" rel="noopener" title="Open in Jellyfin">${image}
-         <span class="cue">${PLAY_ICON}<span>Open in Jellyfin</span></span></a>`
-    : image;
+  const label = d.kind === "series" ? "Play first episode" : "Play in VLC";
+  const art = TOKEN && CAN_PLAY && d.playable
+    ? `<button class="play" type="button" title="${esc(label)}">${image}
+         <span class="cue">${PLAY_ICON}<span>${esc(label)}</span></span></button>`
+    : d.jellyfin
+      ? `<a class="play" href="${esc(d.jellyfin)}" target="_blank" rel="noopener" title="Open in Jellyfin">${image}
+          <span class="cue">${PLAY_ICON}<span>Open in Jellyfin</span></span></a>`
+      : image;
   const bg = d.poster ? `<div class="sheet-bg"><img src="${esc(d.poster)}" alt=""></div>` : "";
   $("sheetBody").innerHTML = `${bg}<div class="sheet">
     <div class="art">${art}</div>
@@ -556,6 +584,8 @@ function openSheet(d) {
 
   const seenToggle = $("sheetBody").querySelector("button.seen-toggle");
   if (seenToggle) seenToggle.onclick = () => seen(d, seenToggle);
+  const button = $("sheetBody").querySelector("button.play");
+  if (button) button.onclick = () => play(d, button);
   const remove = $("sheetBody").querySelector("button.remove");
   if (remove) remove.onclick = () => del(d, remove);
   $("sheet").showModal();
