@@ -106,6 +106,12 @@ class MatchTest(unittest.TestCase):
                     "popularity": 1.0}]
         self.assertEqual(tmdb._best_match(results, "Wall E", 2008, "film")["id"], 7)
 
+    def test_a_hyphenated_word_matches_it_run_together(self):
+        results = [{"id": 9, "title": "Beavis and Butt-Head Do the Universe",
+                    "release_date": "2022-06-23", "popularity": 1.0}]
+        best = tmdb._best_match(results, "Beavis and Butthead Do the Universe", 2022, "film")
+        self.assertEqual(best["id"], 9)
+
     def test_a_year_either_side_still_matches(self):
         results = [{"id": 3, "title": "Closer", "release_date": "2004-12-03",
                     "popularity": 5.0}]

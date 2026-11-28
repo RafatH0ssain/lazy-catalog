@@ -160,7 +160,10 @@ def _best_match(
         name = result.get("title") or result.get("name") or ""
         original = result.get("original_title") or result.get("original_name") or ""
         candidates = {c for c in (_normalise_title(name), _normalise_title(original)) if c}
-        if wanted in candidates:
+        # "Butthead" / "Butt-Head": the hyphen becomes a space, so compare
+        # with the spaces gone as well.
+        if wanted in candidates or wanted.replace(" ", "") in {
+                c.replace(" ", "") for c in candidates}:
             title_score = 2
         elif any(wanted in c or c in wanted for c in candidates):
             title_score = 1
