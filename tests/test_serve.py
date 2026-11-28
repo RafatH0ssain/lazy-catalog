@@ -38,9 +38,9 @@ class ServeTestBase(unittest.TestCase):
         self.launched.append(path)
         return True, "Playing {} in VLC".format(path.name)
 
-    def _fake_trash(self, path):
+    def _fake_trash(self, path, trash_dir):
         self.trashed.append(path)
-        return True, "Moved to Trash"
+        return True, "Moved to {}".format(trash_dir)
 
     def tearDown(self):
         self.server.shutdown()

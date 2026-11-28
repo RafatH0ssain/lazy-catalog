@@ -50,8 +50,45 @@ class ConfigTest(unittest.TestCase):
     def test_library_path_is_expanded(self):
         config.save({"library_path": "~/TV"})
         cfg = config.load()
-        self.assertTrue(str(config.library_path(cfg)).startswith(str(Path.home())))
+        self.assertTrue(str(config.library_roots(cfg)[0]).startswith(str(Path.home())))
         self.assertEqual(config.state_dir(cfg).name, ".lazy")
+
+    def test_library_roots_falls_back_to_library_path(self):
+        cfg = dict(config.DEFAULTS, library_path="~/TV")
+        self.assertEqual(config.library_roots(cfg), [Path("~/TV").expanduser()])
+
+    def test_library_roots_uses_library_paths_when_set(self):
+        cfg = dict(config.DEFAULTS, library_paths=["/srv/media/movies", "~/tv"])
+        self.assertEqual(config.library_roots(cfg),
+                         [Path("/srv/media/movies"), Path("~/tv").expanduser()])
+
+    def test_a_root_listed_twice_is_refused(self):
+        cfg = dict(config.DEFAULTS,
+                   library_paths=["/srv/media/movies", "/srv/media/./movies"])
+        with self.assertRaises(config.ConfigError) as ctx:
+            config.library_roots(cfg)
+        self.assertIn("listed twice", str(ctx.exception))
+
+    def test_catalog_dir_defaults_to_the_first_root(self):
+        cfg = dict(config.DEFAULTS,
+                   library_paths=["/srv/media/movies", "/srv/media/tv"])
+        self.assertEqual(config.catalog_dir(cfg), Path("/srv/media/movies"))
+
+    def test_catalog_dir_honours_catalog_path(self):
+        cfg = dict(config.DEFAULTS, catalog_path="~/catalogue")
+        self.assertEqual(config.catalog_dir(cfg), Path("~/catalogue").expanduser())
+
+    def test_state_dir_is_inside_the_catalog(self):
+        cfg = dict(config.DEFAULTS, catalog_path=str(self.path.parent))
+        self.assertEqual(config.state_dir(cfg), config.catalog_dir(cfg) / ".lazy")
+
+    def test_trash_dir_defaults_to_catalog_trash(self):
+        cfg = dict(config.DEFAULTS, catalog_path=str(self.path.parent))
+        self.assertEqual(config.trash_dir(cfg), config.catalog_dir(cfg) / ".trash")
+
+    def test_trash_dir_honours_trash_path(self):
+        cfg = dict(config.DEFAULTS, trash_path="~/trash")
+        self.assertEqual(config.trash_dir(cfg), Path("~/trash").expanduser())
 
 
 if __name__ == "__main__":

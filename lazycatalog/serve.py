@@ -50,7 +50,6 @@ class Player:
 
     def __init__(self, cfg: Dict[str, Any], launcher=None):
         self.cfg = cfg
-        self.library = config.library_path(cfg).resolve()
         self.launcher = launcher or _launch
 
     def _lookup(self, key: str) -> Tuple[Optional[Path], Optional[str]]:
@@ -63,11 +62,16 @@ class Player:
             return None, "No video file was found for {}.".format(
                 record.get("title") or key)
 
-        path = (self.library / relative).resolve()
+        title = catalog.title_path(self.cfg, record)
+        if title is None:
+            return None, "The file has moved or been deleted."
+        base = title.parent
+        path = (base / relative).resolve()
         # The key came from the page, but the path must still be proved to sit
-        # inside the library: a crafted cache or a symlink could point anywhere.
+        # inside the title's root: a crafted cache or a symlink could point
+        # anywhere.
         try:
-            path.relative_to(self.library)
+            path.relative_to(base.resolve())
         except ValueError:
             return None, "That file is outside the library."
         if not path.is_file():

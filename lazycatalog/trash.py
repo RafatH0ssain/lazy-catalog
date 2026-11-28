@@ -1,23 +1,14 @@
-"""Move something to the macOS Trash, never delete it outright.
+"""Move something into a trash folder on the same disk, never delete it.
 
-Going through Finder rather than unlinking means the item keeps its Put Back
-entry and can be recovered from the Trash the ordinary way. This tool should
-never be the reason a film is gone for good.
+A rename is instant and leaves the item intact, so a delete is undone by
+moving the folder back. Nothing is ever unlinked.
 """
 
 from __future__ import annotations
 
-import subprocess
+import os
 from pathlib import Path
 from typing import Tuple
-
-TIMEOUT = 30
-
-# Passing the path as an argument rather than interpolating it into the script
-# means no quoting or escaping to get wrong, whatever the filename contains.
-SCRIPT = '''on run argv
-    tell application "Finder" to delete (POSIX file (item 1 of argv) as alias)
-end run'''
 
 
 def check(path: Path, library: Path) -> Tuple[bool, str]:
@@ -43,14 +34,43 @@ def check(path: Path, library: Path) -> Tuple[bool, str]:
     return True, ""
 
 
-def move(path: Path) -> Tuple[bool, str]:
-    """Hand the item to Finder. Returns (moved, message)."""
+def _device(path: Path) -> int:
+    return os.stat(str(path)).st_dev
+
+
+def move(path: Path, trash_dir: Path) -> Tuple[bool, str]:
+    """Rename an item into the trash folder. Returns (moved, message)."""
     try:
-        done = subprocess.run(["osascript", "-e", SCRIPT, str(path)],
-                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                              timeout=TIMEOUT)
-    except (OSError, subprocess.SubprocessError) as exc:
+        trash_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
         return False, str(exc)
-    if done.returncode != 0:
-        return False, done.stdout.decode("utf-8", "replace").strip() or "Finder refused"
-    return True, "Moved to Trash"
+
+    if _device(path) != _device(trash_dir):
+        return False, ("{} is on a different disk from {}; refusing to copy "
+                       "instead of moving".format(trash_dir, path))
+
+    destination = trash_dir / path.name
+    if destination.exists():
+        if path.is_file():
+            stem, suffix = path.stem, path.suffix
+            number = 2
+            while True:
+                candidate = trash_dir / "{} ({}){}".format(stem, number, suffix)
+                if not candidate.exists():
+                    destination = candidate
+                    break
+                number += 1
+        else:
+            number = 2
+            while True:
+                candidate = trash_dir / "{} ({})".format(path.name, number)
+                if not candidate.exists():
+                    destination = candidate
+                    break
+                number += 1
+
+    try:
+        os.rename(path, destination)
+    except OSError as exc:
+        return False, str(exc)
+    return True, "Moved to {}".format(destination)

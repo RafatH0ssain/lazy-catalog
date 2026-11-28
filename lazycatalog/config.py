@@ -11,12 +11,15 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 CONFIG_ENV = "LAZY_CATALOG_CONFIG"
 
 DEFAULTS: Dict[str, Any] = {
     "library_path": "~/TV",
+    "library_paths": [],
+    "catalog_path": "",
+    "trash_path": "",
     "tmdb_api_key": "",
     # Optional. Without it there are no Rotten Tomatoes or Metacritic scores;
     # everything else works the same.
@@ -90,10 +93,39 @@ def save(data: Dict[str, Any]) -> Path:
     return path
 
 
-def library_path(cfg: Dict[str, Any]) -> Path:
-    return Path(str(cfg["library_path"])).expanduser()
+def library_roots(cfg: Dict[str, Any]) -> List[Path]:
+    """The folders to scan, in config order; `library_path` is the fallback."""
+    entries = cfg.get("library_paths") or []
+    if entries:
+        roots = [Path(str(x)).expanduser() for x in entries]
+    else:
+        roots = [Path(str(cfg["library_path"])).expanduser()]
+
+    seen = set()
+    for root in roots:
+        resolved = root.resolve()
+        if resolved in seen:
+            raise ConfigError("{} is listed twice in library_paths.".format(root))
+        seen.add(resolved)
+    return roots
+
+
+def catalog_dir(cfg: Dict[str, Any]) -> Path:
+    """Where CONTENTS.md and WATCHLIST.md live."""
+    value = cfg.get("catalog_path")
+    if value:
+        return Path(str(value)).expanduser()
+    return library_roots(cfg)[0]
 
 
 def state_dir(cfg: Dict[str, Any]) -> Path:
     """Hidden per-library state: cache, cached posters, run log."""
-    return library_path(cfg) / ".lazy"
+    return catalog_dir(cfg) / ".lazy"
+
+
+def trash_dir(cfg: Dict[str, Any]) -> Path:
+    """Where deleted titles are moved, on the same disk as the library."""
+    value = cfg.get("trash_path")
+    if value:
+        return Path(str(value)).expanduser()
+    return catalog_dir(cfg) / ".trash"

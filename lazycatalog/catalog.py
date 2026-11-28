@@ -54,6 +54,7 @@ def _apply_local_facts(record: Dict[str, Any], entry: scan.Entry) -> None:
     worse one, subtitles get downloaded, a season is added.
     """
     record["kind"] = entry.kind
+    record["root"] = str(entry.path.parent)
     # Until TMDB has confirmed a title, it is only this parser's reading of the
     # folder name — so keep it in step with the parser. Once enriched, TMDB's
     # name is authoritative and is left alone.
@@ -67,8 +68,8 @@ def _apply_local_facts(record: Dict[str, Any], entry: scan.Entry) -> None:
     record["external_subs"] = entry.external_subs
     record["issues"] = list(entry.issues)
 
-    # Stored relative to the library so the cache stays portable, and so the
-    # play endpoint has a path it can validate rather than trust.
+    # Stored relative to the title's root so the cache stays portable, and so
+    # the play endpoint has a path it can validate rather than trust.
     primary = entry.primary_video()
     if primary is not None:
         try:
@@ -101,7 +102,7 @@ def update(
     force_ready: bool = False,
 ) -> Dict[str, Any]:
     """Bring the cache and CONTENTS.md in line with what's on disk."""
-    root = config.library_path(cfg)
+    catalog_dir = config.catalog_dir(cfg)
     state = config.state_dir(cfg)
     cache_path = state / CACHE_NAME
 
@@ -113,11 +114,20 @@ def update(
 
     cache = Cache.load(cache_path)
 
-    entries = scan.scan_library(root)
+    entries: List[scan.Entry] = []
+    first_seen_at: Dict[str, Path] = {}
+    for root in config.library_roots(cfg):
+        for entry in scan.scan_library(root):
+            if entry.key in first_seen_at:
+                report("duplicate: {} in {} is already catalogued from {}; "
+                       "skipped".format(entry.key, root, first_seen_at[entry.key]))
+                continue
+            first_seen_at[entry.key] = root
+            entries.append(entry)
     by_key = {e.key: e for e in entries}
 
     # Ticked boxes are a human input; read them before the file is replaced.
-    contents = root / CONTENTS_NAME
+    contents = catalog_dir / CONTENTS_NAME
     if contents.is_file():
         watched = render_md.read_watched(contents.read_text(encoding="utf-8"))
         for key, is_watched in watched.items():
@@ -159,6 +169,7 @@ def update(
     cache.save()
 
     ready = cache.ready()
+    catalog_dir.mkdir(parents=True, exist_ok=True)
     contents.write_text(render_md.render(ready, now=now), encoding="utf-8")
     web = write_web(cfg, ready, now=now)
 
@@ -234,29 +245,55 @@ def _settle(
     return pending
 
 
+def title_path(cfg: Dict[str, Any], record: Dict[str, Any]) -> Optional[Path]:
+    """Where a catalogued title actually lives, or None if it isn't on disk.
+
+    A cached root is only trusted when it is one of the configured roots: a
+    stale or hand-edited cache must never point outside them. A record from an
+    older cache has no root, so find the title in the first root that has it.
+    """
+    roots = config.library_roots(cfg)
+    key = record["key"]
+    stored = record.get("root")
+    if stored:
+        wanted = Path(str(stored)).expanduser().resolve()
+        for root in roots:
+            if root.resolve() == wanted:
+                return root / key
+        return None
+    for root in roots:
+        candidate = root / key
+        if candidate.exists():
+            return candidate
+    return None
+
+
 def delete_by_key(cfg: Dict[str, Any], key: str, trasher=trash.move
                   ) -> Tuple[bool, str]:
-    """Move one catalogued title to the Trash. Returns (done, message).
+    """Move one catalogued title to the trash. Returns (done, message).
 
     Takes the cache key rather than a path, and proves the path it resolves to
-    is inside the library before anything moves — the caller may be a web
+    is inside the title's root before anything moves — the caller may be a web
     request, and a stale or hand-edited cache must not be able to point this
     somewhere else.
     """
     from .cache import Cache
 
-    library = config.library_path(cfg)
     cache = Cache.load(config.state_dir(cfg) / CACHE_NAME)
     record = cache.get(key)
     if record is None:
         return False, "That title isn't in the catalogue."
 
-    target = library / key
-    ok, why = trash.check(target, library)
+    target = title_path(cfg, record)
+    if target is None:
+        return False, "That title isn't on disk any more."
+
+    ok, why = trash.check(target, target.parent)
     if not ok:
         return False, why
 
-    moved, message = trasher(target)
+    trash_dir = config.trash_dir(cfg)
+    moved, message = trasher(target, trash_dir)
     if not moved:
         # The catalogue should keep describing what is actually on disk.
         return False, "Could not move it: {}".format(message)
@@ -268,16 +305,17 @@ def delete_by_key(cfg: Dict[str, Any], key: str, trasher=trash.move
     cache.remove(key)
     cache.save()
     ready = cache.ready()
-    (library / CONTENTS_NAME).write_text(render_md.render(ready), encoding="utf-8")
+    (config.catalog_dir(cfg) / CONTENTS_NAME).write_text(
+        render_md.render(ready), encoding="utf-8")
     write_web(cfg, ready)
-    return True, "Moved {} to Trash".format(label)
+    return True, "Moved {} to {}".format(label, trash_dir)
 
 
 def rebuild(cfg: Dict[str, Any], **kwargs: Any) -> Dict[str, Any]:
     """Throw the cache away and start over, keeping watched state."""
     state = config.state_dir(cfg)
     cache_path = state / CACHE_NAME
-    contents = config.library_path(cfg) / CONTENTS_NAME
+    contents = config.catalog_dir(cfg) / CONTENTS_NAME
 
     watched: Dict[str, bool] = {}
     if contents.is_file():

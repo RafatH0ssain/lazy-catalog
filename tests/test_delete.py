@@ -105,7 +105,8 @@ class DeleteCommandTest(unittest.TestCase):
         return cli.delete_title(
             self.cfg, needle, force=force,
             confirm=lambda prompt: answer,
-            trasher=lambda path: (self.trashed.append(path), (True, "ok"))[1],
+            trasher=lambda path, trash_dir: (
+                self.trashed.append(path), (True, "ok"))[1],
             report=self.said.append)
 
     def cache(self):
@@ -160,7 +161,8 @@ class DeleteCommandTest(unittest.TestCase):
         asked = []
         cli.delete_title(self.cfg, "her", force=True,
                          confirm=lambda p: asked.append(p) or "n",
-                         trasher=lambda path: (self.trashed.append(path), (True, "ok"))[1],
+                         trasher=lambda path, trash_dir: (
+                             self.trashed.append(path), (True, "ok"))[1],
                          report=self.said.append)
         self.assertEqual(asked, [])
         self.assertEqual(len(self.trashed), 1)
@@ -174,7 +176,7 @@ class DeleteCommandTest(unittest.TestCase):
     def test_a_failed_move_leaves_the_record_in_place(self):
         code = cli.delete_title(
             self.cfg, "her", force=True, confirm=lambda p: "y",
-            trasher=lambda path: (False, "Finder said no"),
+            trasher=lambda path, trash_dir: (False, "Finder said no"),
             report=self.said.append)
         self.assertEqual(code, 1)
         self.assertIsNotNone(self.cache().get("Her (2013) [1080p]"))
@@ -206,9 +208,9 @@ class DeleteByKeyTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def trasher(self, path):
+    def trasher(self, path, trash_dir):
         self.trashed.append(path)
-        return True, "Moved to Trash"
+        return True, "Moved to {}".format(trash_dir)
 
     def cache(self):
         return Cache.load(config.state_dir(self.cfg) / catalog.CACHE_NAME)
@@ -233,7 +235,8 @@ class DeleteByKeyTest(unittest.TestCase):
 
     def test_a_failed_move_keeps_the_record(self):
         ok, _ = catalog.delete_by_key(
-            self.cfg, "Dogma (1999)", trasher=lambda p: (False, "Finder refused"))
+            self.cfg, "Dogma (1999)",
+            trasher=lambda path, trash_dir: (False, "Finder refused"))
         self.assertFalse(ok)
         self.assertIsNotNone(self.cache().get("Dogma (1999)"))
 

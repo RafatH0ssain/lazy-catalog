@@ -348,7 +348,9 @@ def cmd_status(args: argparse.Namespace) -> int:
     cfg = config.load()
     cache = Cache.load(config.state_dir(cfg) / catalog.CACHE_NAME)
     ready = cache.ready()
-    _say("library   {}".format(config.library_path(cfg)))
+    _say("library   {}".format(
+        ", ".join(str(root) for root in config.library_roots(cfg))))
+    _say("catalog   {}".format(config.catalog_dir(cfg)))
     _say("config    {}".format(config.config_path()))
     _say("model     {}".format(cfg["ollama_model"]))
     _say("titles    {} ready, {} pending".format(ready and len(ready) or 0,
@@ -417,7 +419,7 @@ def cmd_suggest(args: argparse.Namespace) -> int:
     cfg = config.load()
     state = config.state_dir(cfg)
     cache = Cache.load(state / catalog.CACHE_NAME)
-    watchlist_path = config.library_path(cfg) / WATCHLIST_NAME
+    watchlist_path = config.catalog_dir(cfg) / WATCHLIST_NAME
 
     # Ticks are a human input: read them before the file is rewritten.
     if watchlist_path.is_file():
@@ -574,7 +576,6 @@ def delete_title(cfg, needle: str, force: bool = False, confirm=input,
     from .cache import Cache
 
     state = config.state_dir(cfg)
-    library = config.library_path(cfg)
     cache = Cache.load(state / catalog.CACHE_NAME)
 
     matches = _match_records(cache.ready(), needle)
@@ -594,10 +595,10 @@ def delete_title(cfg, needle: str, force: bool = False, confirm=input,
     if record.get("year"):
         label += " ({})".format(record["year"])
     report("{}  {}".format(label, render_md.human_size(record.get("total_size") or 0)))
-    report("  {}".format(library / record["key"]))
+    report("  {}".format(catalog.title_path(cfg, record)))
 
     if not force:
-        answer = confirm("Move to Trash? [y/N] ")
+        answer = confirm("Move to {}? [y/N] ".format(config.trash_dir(cfg)))
         if str(answer).strip().lower() not in ("y", "yes"):
             report("Left alone.")
             return 1
@@ -615,7 +616,7 @@ def cmd_install(args: argparse.Namespace) -> int:
     from . import install as installer
 
     cfg = config.load()
-    library = config.library_path(cfg)
+    library = config.library_roots(cfg)[0]
     if not library.is_dir():
         _say("Library folder {} doesn't exist yet.".format(library))
         return 1
@@ -666,11 +667,10 @@ def cmd_subs(args: argparse.Namespace) -> int:
     # hundreds of episodes, and the free providers are rate limited per day, so
     # sweeping the whole library would spend the quota before it got anywhere
     # useful.
-    library = config.library_path(cfg)
     jobs = []
     for record in wanted:
-        target = library / record["key"]
-        if not target.exists():
+        target = catalog.title_path(cfg, record)
+        if target is None or not target.exists():
             continue
         for video in scan.scan_folder(target).videos:
             jobs.append((record, video.path))
@@ -715,7 +715,6 @@ def cmd_nfo(args: argparse.Namespace) -> int:
     from .cache import Cache
 
     cfg = config.load()
-    library = config.library_path(cfg)
     state = config.state_dir(cfg)
     cache = Cache.load(state / catalog.CACHE_NAME)
 
@@ -723,8 +722,8 @@ def cmd_nfo(args: argparse.Namespace) -> int:
     for record in cache.ready():
         if not record.get("enriched"):
             continue
-        target = library / record["key"]
-        if not target.exists():
+        target = catalog.title_path(cfg, record)
+        if target is None or not target.exists():
             continue
         poster = state / record["poster"] if record.get("poster") else None
         written_to = nfo.write(record, target, poster)
@@ -746,9 +745,12 @@ def cmd_suggest_renames(args: argparse.Namespace) -> int:
 
     suggestions = []
     for record in sorted(cache.ready(), key=lambda r: r["key"].lower()):
+        target = catalog.title_path(cfg, record)
+        if target is None:
+            continue
         ideal = _ideal_name(record)
         if ideal != record["key"]:
-            suggestions.append((record["key"], ideal))
+            suggestions.append((record["key"], ideal, target.parent))
 
     if not suggestions:
         _say("Every folder is already named the way a media server expects.")
@@ -757,12 +759,11 @@ def cmd_suggest_renames(args: argparse.Namespace) -> int:
     _say("These folder names could be tidier. Nothing has been changed —")
     _say("copy any line you want and run it yourself.")
     _say()
-    library = config.library_path(cfg)
-    for current, ideal in suggestions:
+    for current, ideal, base in suggestions:
         _say("  {}".format(current))
         _say("    -> {}".format(ideal))
         _say('    mv {} {}'.format(
-            _shell_quote(str(library / current)), _shell_quote(str(library / ideal))))
+            _shell_quote(str(base / current)), _shell_quote(str(base / ideal))))
         _say()
     _say("Two things worth knowing before you rename anything:")
     _say("  · the catalogue is keyed on the folder name, so a renamed title")

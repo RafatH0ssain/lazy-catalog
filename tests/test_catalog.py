@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from lazycatalog import catalog, config, render_md
+from lazycatalog import catalog, config, render_md, trash
 from lazycatalog.cache import Cache
 
 
@@ -218,6 +218,72 @@ class CatalogTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MultiRootTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        base = Path(self.tmp.name)
+        self.movies = base / "movies"
+        self.tv = base / "tv"
+        self.catalog_dir = base / "catalog"
+        self.trash_dir = base / "trash"
+        self.movies.mkdir()
+        self.tv.mkdir()
+        make(self.movies, "Her (2013)/Her.mp4")
+        make(self.tv, "Hannibal/Season 01/Hannibal.S01E01.mkv")
+        self.cfg = dict(config.DEFAULTS,
+                        library_paths=[self.movies, self.tv],
+                        catalog_path=self.catalog_dir)
+        self.report = []
+        catalog.update(self.cfg, settle_rounds=0, force_ready=True,
+                       report=self.report.append)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def cache(self, cfg=None):
+        return Cache.load(config.state_dir(cfg or self.cfg) / catalog.CACHE_NAME)
+
+    def test_both_roots_are_catalogued_with_their_own_root(self):
+        cache = self.cache()
+        self.assertIsNotNone(cache.get("Her (2013)"))
+        self.assertIsNotNone(cache.get("Hannibal"))
+        self.assertEqual(cache.get("Her (2013)")["root"], str(self.movies))
+        self.assertEqual(cache.get("Hannibal")["root"], str(self.tv))
+
+    def test_the_catalog_lives_in_its_own_folder(self):
+        self.assertTrue((self.catalog_dir / catalog.CONTENTS_NAME).is_file())
+        self.assertFalse((self.movies / catalog.CONTENTS_NAME).exists())
+        self.assertFalse((self.tv / catalog.CONTENTS_NAME).exists())
+        self.assertTrue((self.catalog_dir / ".lazy" / "cache.json").is_file())
+
+    def test_a_duplicate_key_is_skipped_and_reported(self):
+        make(self.tv, "Her (2013)/Her.mp4")
+        lines = []
+        catalog.update(self.cfg, settle_rounds=0, force_ready=True,
+                       report=lines.append)
+        duplicates = [line for line in lines if line.startswith("duplicate:")]
+        self.assertTrue(duplicates)
+        self.assertIn("Her (2013)", duplicates[0])
+        self.assertIn(str(self.movies), duplicates[0])
+        self.assertEqual(self.cache().get("Her (2013)")["root"], str(self.movies))
+
+    def test_title_path_refuses_a_root_that_is_not_configured(self):
+        record = self.cache().get("Hannibal")
+        self.assertEqual(catalog.title_path(self.cfg, record), self.tv / "Hannibal")
+        stranger = dict(record, root=str(Path(self.tmp.name) / "elsewhere"))
+        self.assertIsNone(catalog.title_path(self.cfg, stranger))
+
+    def test_delete_moves_the_title_from_its_root_to_the_trash(self):
+        cfg = dict(self.cfg, trash_path=str(self.trash_dir))
+        ok, message = catalog.delete_by_key(cfg, "Hannibal", trasher=trash.move)
+        self.assertTrue(ok)
+        self.assertIn(str(self.trash_dir), message)
+        self.assertFalse((self.tv / "Hannibal").exists())
+        self.assertTrue((self.trash_dir / "Hannibal" / "Season 01"
+                         / "Hannibal.S01E01.mkv").is_file())
+        self.assertIsNone(self.cache(cfg).get("Hannibal"))
 
 
 class BackfillTest(unittest.TestCase):
