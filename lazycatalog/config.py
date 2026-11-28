@@ -40,6 +40,15 @@ DEFAULTS: Dict[str, Any] = {
     "suggest_model": "gemma4:12b",
     "language": "en-US",
     "subtitle_languages": ["en"],
+    # Serving the page. 127.0.0.1 keeps it on this machine; bind to the LAN
+    # address to open it from other devices on the home network.
+    "serve_host": "127.0.0.1",
+    "serve_port": 8770,
+    # Jellyfin, for poster links. jellyfin_url is the address a browser can
+    # reach (e.g. http://192.168.0.76:8096); the API key is optional and only
+    # used server-side to resolve titles to their detail pages.
+    "jellyfin_url": "",
+    "jellyfin_api_key": "",
 }
 
 

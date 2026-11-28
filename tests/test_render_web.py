@@ -104,11 +104,11 @@ if __name__ == "__main__":
 
 
 class ControlGatingTest(unittest.TestCase):
-    """Play and delete only work through the local helper, so a page opened
+    """Watched and delete only work through the local helper, so a page opened
     straight off disk must not offer them."""
 
     def page(self, token=""):
-        rec = record("Her (2013)", "Her", 2013, video="Her (2013)/Her.mkv")
+        rec = record("Her (2013)", "Her", 2013)
         return render_web.render([rec], token=token)
 
     def test_a_file_opened_off_disk_has_an_empty_token(self):
@@ -119,5 +119,23 @@ class ControlGatingTest(unittest.TestCase):
 
     def test_both_controls_are_gated_on_the_token(self):
         html = self.page("abc123")
-        self.assertIn("TOKEN ?", html)          # delete control
-        self.assertIn("canPlay", html)          # play control
+        self.assertIn("seen-toggle", html)
+        self.assertIn("Move to trash", html)
+        self.assertEqual(html.count("TOKEN ?"), 2)
+
+    def test_payload_has_no_video_but_does_have_a_jellyfin_link(self):
+        html = render_web.render(
+            [record("Her (2013)", "Her", 2013)],
+            jellyfin_url="http://jellyfin:8096",
+            jellyfin_ids={"Her (2013)": "abc"})
+        data = payload_of(html)[0]
+        self.assertNotIn("video", data)
+        self.assertEqual(data["jellyfin"],
+                         "http://jellyfin:8096/web/#/details?id=abc")
+
+    def test_footer_mentions_how_watched_state_is_changed(self):
+        self.assertIn("by ticking its box in CONTENTS.md.",
+                      render_web.render([]))
+        served = render_web.render([], token="abc123")
+        self.assertIn("from its detail view", served)
+        self.assertNotIn("VLC", served)

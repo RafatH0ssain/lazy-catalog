@@ -36,10 +36,10 @@ lazy-catalog nfo             # Generates metadata for Plex/Jellyfin/Kodi
 
 ## Highlights
 
-* **Click to play:** Running `movies` starts a local server; clicking a poster in the UI opens the file directly in VLC. The same panel can move a title to the Trash.
+* **Browse from anywhere at home:** `lazy-catalog serve` serves the page on localhost by default; `--host` binds it to the LAN, so phones and TVs on the same network can open it. Posters link to Jellyfin, and the detail view can mark a title watched or move it to the trash folder.
 * **Safe suggestions:** `lazy-suggest` verifies recommendations against TMDB to filter out hallucinations before appending them to `WATCHLIST.md`.
-* **Never destructive:** Files are never moved or renamed. Deletes go to the Trash, and `suggest-renames` only prints what it would do.
-* **State tracking:** Tick the boxes in `CONTENTS.md` (or `WATCHLIST.md`) to mark films as watched; the ticks survive regeneration.
+* **Never destructive:** Files are never moved or renamed. Deletes are a rename into a trash folder on the same disk, and `suggest-renames` only prints what it would do.
+* **State tracking:** Mark a title watched from its detail view, or tick the boxes in `CONTENTS.md` (or `WATCHLIST.md`); the ticks survive regeneration.
 
 `lazy-catalog --help` lists the rest.
 

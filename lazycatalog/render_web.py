@@ -4,9 +4,10 @@ No server, no build step, no CDN: the data is embedded as JSON and the posters
 are local files, so the page works with the network off and keeps working if
 this project is never updated again.
 
-Watched state is deliberately read-only here. It is set by ticking a box in
-CONTENTS.md, which means there is exactly one place it can be changed and the
-two views can never disagree.
+Watched state can be changed from the detail view when the page is served by
+the local helper, or by ticking a box in CONTENTS.md either way. Posters link
+to Jellyfin when a URL is configured, and fall back to a Jellyfin search when
+an individual title can't be matched.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Iterable, Optional
 
-from . import omdb
+from . import jellyfin, omdb
 from .render_md import format_subs, human_duration, human_size
 
 TEMPLATE = Path(__file__).parent / "templates" / "page.html"
@@ -58,7 +59,8 @@ def _season_line(record: Dict[str, Any]) -> str:
     return line
 
 
-def _payload(record: Dict[str, Any]) -> Dict[str, Any]:
+def _payload(record: Dict[str, Any], jellyfin_url: str = "",
+             jellyfin_ids: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     title = record.get("title") or record["key"]
     haystack = " ".join([
         title,
@@ -90,7 +92,7 @@ def _payload(record: Dict[str, Any]) -> Dict[str, Any]:
         "director": record.get("director") or "",
         "cast": record.get("cast") or [],
         "poster": record.get("poster"),
-        "video": record.get("video"),
+        "jellyfin": jellyfin.link(jellyfin_url, record, jellyfin_ids or {}),
         "tmdb": record.get("tmdb_url"),
         "tech": _tech_line(record),
         "seasonLine": _season_line(record),
@@ -113,16 +115,17 @@ def _embed(payload: Any) -> str:
 
 
 def render(records: Iterable[Dict[str, Any]], title: str = "The Home Cinema",
-           now: Optional[datetime] = None, token: str = "") -> str:
+           now: Optional[datetime] = None, token: str = "",
+           jellyfin_url: str = "",
+           jellyfin_ids: Optional[Dict[str, str]] = None) -> str:
     """Render the page.
 
     `token` is supplied only when the page is served by the local helper, and
-    it is what enables playing a title in VLC. Opened straight off disk there
-    is no token and no helper, so the play affordance is simply absent rather
-    than present and broken.
+    it is what enables marking a title watched from its detail view. Opened
+    straight off disk there is no token, so that control is simply absent.
     """
     records = list(records)
-    payload = [_payload(r) for r in records]
+    payload = [_payload(r, jellyfin_url, jellyfin_ids) for r in records]
     now = now or datetime.now()
 
     films = sum(1 for r in records if r.get("kind") == "film")
@@ -141,11 +144,15 @@ def render(records: Iterable[Dict[str, Any]], title: str = "The Home Cinema",
     if watched:
         ledger.append("<b>{}</b> seen".format(watched))
 
-    footer = ("Catalogued by lazy-catalog on {}. "
-              "Mark something watched by ticking its box in CONTENTS.md.").format(
+    footer = "Catalogued by lazy-catalog on {}. ".format(
         now.strftime("%d %B %Y, %H:%M"))
     if token:
-        footer += " Click a poster in the detail view to play it in VLC."
+        footer += ("Mark something watched from its detail view, or by "
+                   "ticking its box in CONTENTS.md.")
+    else:
+        footer += "Mark something watched by ticking its box in CONTENTS.md."
+    if jellyfin_url:
+        footer += " Click a poster to open it in Jellyfin."
 
     return (TEMPLATE.read_text(encoding="utf-8")
             .replace("__DATA__", _embed(payload))

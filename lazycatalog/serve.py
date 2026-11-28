@@ -1,97 +1,41 @@
-"""A local server so the page can hand a file to VLC.
+"""Serve the library page and its two mutating endpoints.
 
-VLC registers no URL scheme on macOS, so a page loaded from file:// has no way
-to launch it. This serves the same page over 127.0.0.1 and adds one endpoint
-that opens a title in VLC.
+This serves the browsable page plus /delete and /watched. Both endpoints take
+a cache key, never a path, and resolve it themselves — a crafted request must
+not be able to move an arbitrary folder or mark something it didn't name. A
+per-run token, embedded only in the page this server serves, is required on
+every mutating request.
 
-The endpoint never accepts a path. It accepts a cache key, looks the path up
-itself, and refuses anything that does not resolve to a real file inside the
-library — a page in another tab must not be able to talk this into opening
-arbitrary files. A per-run token, checked on every request, means only the page
-this server itself served can call it at all.
+The server may be bound to the LAN address so the page works on other devices
+on the home network. Anyone who can load the page can use those endpoints, so
+do not expose it to the internet.
 """
 
 from __future__ import annotations
 
 import json
-import os
 import secrets
-import subprocess
 import threading
+import time
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, Optional, Tuple
 from urllib.parse import urlparse
 
-from . import catalog, config, render_web, trash
+from . import catalog, config, jellyfin, lock, render_web, trash
 from .cache import Cache
 
-PLAYER = "VLC"
 MAX_BODY = 4096
-
-
-def _launch(path: Path) -> Tuple[bool, str]:
-    if not Path("/Applications/{}.app".format(PLAYER)).is_dir():
-        return False, "{} isn't installed in /Applications.".format(PLAYER)
-    try:
-        done = subprocess.run(["open", "-a", PLAYER, str(path)],
-                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                              timeout=20)
-    except (OSError, subprocess.SubprocessError) as exc:
-        return False, str(exc)
-    if done.returncode != 0:
-        return False, done.stdout.decode("utf-8", "replace").strip() or "open failed"
-    return True, "Playing {} in {}".format(path.name, PLAYER)
-
-
-class Player:
-    """Resolves a cache key to a real file and hands it to VLC."""
-
-    def __init__(self, cfg: Dict[str, Any], launcher=None):
-        self.cfg = cfg
-        self.launcher = launcher or _launch
-
-    def _lookup(self, key: str) -> Tuple[Optional[Path], Optional[str]]:
-        cache = Cache.load(config.state_dir(self.cfg) / catalog.CACHE_NAME)
-        record = cache.get(key)
-        if record is None:
-            return None, "That title isn't in the catalogue."
-        relative = record.get("video")
-        if not relative:
-            return None, "No video file was found for {}.".format(
-                record.get("title") or key)
-
-        title = catalog.title_path(self.cfg, record)
-        if title is None:
-            return None, "The file has moved or been deleted."
-        base = title.parent
-        path = (base / relative).resolve()
-        # The key came from the page, but the path must still be proved to sit
-        # inside the title's root: a crafted cache or a symlink could point
-        # anywhere.
-        try:
-            path.relative_to(base.resolve())
-        except ValueError:
-            return None, "That file is outside the library."
-        if not path.is_file():
-            return None, "The file has moved or been deleted."
-        return path, None
-
-    def play(self, key: str) -> Tuple[bool, str]:
-        path, error = self._lookup(key)
-        if error:
-            return False, error
-        return self.launcher(path)
+LOOKUP_CACHE_SECONDS = 300
 
 
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args: Any, cfg: Dict[str, Any], token: str,
-                 player: Player, trasher=None, **kwargs: Any):
+                 trasher=None, jellyfin_lookup=None, **kwargs: Any):
         self.cfg = cfg
         self.token = token
-        self.player = player
         self.trasher = trasher or trash.move
+        self.jellyfin_lookup = jellyfin_lookup or (lambda: {})
         super().__init__(*args, directory=str(config.state_dir(cfg)), **kwargs)
 
     # Quiet by default; the terminal is the user's, not a request log.
@@ -110,9 +54,10 @@ class Handler(SimpleHTTPRequestHandler):
         if self.headers.get("X-Lazy-Token") != self.token:
             return False
         # A page on another origin must not be able to drive this, even if it
-        # somehow learned the token.
+        # somehow learned the token. When bound to the LAN, the Host header is
+        # what a browser considers this page's origin.
         origin = self.headers.get("Origin")
-        if origin and urlparse(origin).hostname not in ("127.0.0.1", "localhost"):
+        if origin and urlparse(origin).netloc != self.headers.get("Host"):
             return False
         return True
 
@@ -121,7 +66,11 @@ class Handler(SimpleHTTPRequestHandler):
             cache = Cache.load(config.state_dir(self.cfg) / catalog.CACHE_NAME)
             # Rendered per request so the page is never stale, and so the token
             # lives only in what is served rather than on disk.
-            html = render_web.render(cache.ready(), token=self.token).encode("utf-8")
+            ids = self.jellyfin_lookup()
+            html = render_web.render(
+                cache.ready(), token=self.token,
+                jellyfin_url=self.cfg.get("jellyfin_url") or "",
+                jellyfin_ids=ids).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(html)))
@@ -132,7 +81,7 @@ class Handler(SimpleHTTPRequestHandler):
         super().do_GET()
 
     def do_POST(self) -> None:
-        if self.path not in ("/play", "/delete"):
+        if self.path not in ("/delete", "/watched"):
             self._json(404, {"ok": False, "error": "Unknown endpoint."})
             return
         if not self._authorised():
@@ -153,36 +102,70 @@ class Handler(SimpleHTTPRequestHandler):
         except (ValueError, KeyError, TypeError):
             self._json(400, {"ok": False, "error": "Bad request."})
             return
+        if self.path == "/watched" and not isinstance(payload.get("watched"), bool):
+            self._json(400, {"ok": False, "error": "Bad request."})
+            return
 
-        if self.path == "/delete":
-            # Deleting is the same code path the CLI uses, guards included:
-            # it takes a cache key, never a path, and proves what that key
-            # resolves to before anything moves.
-            ok, message = catalog.delete_by_key(self.cfg, key, trasher=self.trasher)
-        else:
-            ok, message = self.player.play(key)
+        try:
+            # The same lock the CLI's update takes, so a web request cannot
+            # rewrite CONTENTS.md while a scan is regenerating it.
+            with lock.held(config.state_dir(self.cfg) / catalog.LOCK_NAME):
+                if self.path == "/delete":
+                    ok, message = catalog.delete_by_key(
+                        self.cfg, key, trasher=self.trasher)
+                else:
+                    ok, message = catalog.set_watched(
+                        self.cfg, key, payload["watched"])
+        except lock.AlreadyRunning:
+            self._json(409, {"ok": False,
+                             "error": "The catalogue is updating. Try again in a minute."})
+            return
 
         self._json(200 if ok else 409, {"ok": ok,
                                         "error": None if ok else message,
                                         "message": message if ok else None})
 
 
-def start(cfg: Dict[str, Any], port: int = 0, launcher=None, trasher=None
+def start(cfg: Dict[str, Any], port: int = 0, host: str = "127.0.0.1",
+          trasher=None, jellyfin_lookup: Optional[Callable[[], Dict[str, str]]] = None
           ) -> Tuple[ThreadingHTTPServer, str, str]:
-    """Start the server on localhost. Returns (server, url, token)."""
+    """Start the server on `host`. Returns (server, url, token)."""
     token = secrets.token_urlsafe(24)
-    player = Player(cfg, launcher=launcher)
-    handler = partial(Handler, cfg=cfg, token=token, player=player,
-                      trasher=trasher)
+    if jellyfin_lookup is None:
+        jellyfin_lookup = _cached_ids(cfg)
+    handler = partial(Handler, cfg=cfg, token=token, trasher=trasher,
+                      jellyfin_lookup=jellyfin_lookup)
 
-    server = ThreadingHTTPServer(("127.0.0.1", port), handler)
+    server = ThreadingHTTPServer((host, port), handler)
     server.daemon_threads = True
-    url = "http://127.0.0.1:{}/".format(server.server_address[1])
+    url = "http://{}:{}/".format(host, server.server_address[1])
     return server, url, token
 
 
+def _cached_ids(cfg: Dict[str, Any]) -> Callable[[], Dict[str, str]]:
+    """Resolve Jellyfin item ids at most once every five minutes."""
+    guard = threading.Lock()
+    cached: Dict[str, str] = {}
+    fetched_at = 0.0
+
+    def lookup() -> Dict[str, str]:
+        nonlocal cached, fetched_at
+        with guard:
+            now = time.monotonic()
+            if fetched_at and now - fetched_at < LOOKUP_CACHE_SECONDS:
+                return cached
+            cached = jellyfin.item_ids(
+                cfg.get("jellyfin_url") or "",
+                cfg.get("jellyfin_api_key") or "",
+                {root.name for root in config.library_roots(cfg)})
+            fetched_at = time.monotonic()
+            return cached
+
+    return lookup
+
+
 def serve_forever(cfg: Dict[str, Any], port: int = 0) -> Tuple[str, threading.Thread]:
-    server, url, _token = start(cfg, port)
+    server, url, _token = start(cfg, port, host=cfg["serve_host"])
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     return url, thread

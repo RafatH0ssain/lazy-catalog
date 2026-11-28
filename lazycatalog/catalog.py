@@ -16,6 +16,7 @@ from . import config, probe, render_md, scan, trash
 from .cache import Cache, new_record
 
 CONTENTS_NAME = "CONTENTS.md"
+LOCK_NAME = "run.lock"
 
 # Bumped whenever enrichment starts collecting something it didn't before, so
 # titles catalogued under an older version are revisited once. Without this a
@@ -68,8 +69,7 @@ def _apply_local_facts(record: Dict[str, Any], entry: scan.Entry) -> None:
     record["external_subs"] = entry.external_subs
     record["issues"] = list(entry.issues)
 
-    # Stored relative to the title's root so the cache stays portable, and so
-    # the play endpoint has a path it can validate rather than trust.
+    # Stored relative to the title's root so the cache stays portable.
     primary = entry.primary_video()
     if primary is not None:
         try:
@@ -311,6 +311,41 @@ def delete_by_key(cfg: Dict[str, Any], key: str, trasher=trash.move
     return True, "Moved {} to {}".format(label, trash_dir)
 
 
+def set_watched(cfg: Dict[str, Any], key: str, watched: bool
+                ) -> Tuple[bool, str]:
+    """Change one title's watched state from the page. Returns (done, message).
+
+    CONTENTS.md is a human input too, so its ticks are read back into the cache
+    before anything is written — a box ticked by hand must not be overwritten
+    by this write.
+    """
+    cache = Cache.load(config.state_dir(cfg) / CACHE_NAME)
+    record = cache.get(key)
+    if record is None:
+        return False, "That title isn't in the catalogue."
+
+    contents = config.catalog_dir(cfg) / CONTENTS_NAME
+    if contents.is_file():
+        ticks = render_md.read_watched(contents.read_text(encoding="utf-8"))
+        for tick_key, is_watched in ticks.items():
+            tick_record = cache.get(tick_key)
+            if tick_record:
+                tick_record["watched"] = is_watched
+
+    record["watched"] = bool(watched)
+    cache.save()
+
+    ready = cache.ready()
+    contents.parent.mkdir(parents=True, exist_ok=True)
+    contents.write_text(render_md.render(ready), encoding="utf-8")
+    write_web(cfg, ready)
+
+    label = record.get("title") or key
+    if record.get("year"):
+        label += " ({})".format(record["year"])
+    return True, "Marked {} as {}".format(label, "seen" if watched else "not seen")
+
+
 def rebuild(cfg: Dict[str, Any], **kwargs: Any) -> Dict[str, Any]:
     """Throw the cache away and start over, keeping watched state."""
     state = config.state_dir(cfg)
@@ -350,5 +385,7 @@ def write_web(cfg: Dict[str, Any], records, now: Optional[datetime] = None) -> P
 
     target = config.state_dir(cfg) / WEB_NAME
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(render_web.render(records, now=now), encoding="utf-8")
+    target.write_text(render_web.render(
+        records, now=now,
+        jellyfin_url=cfg.get("jellyfin_url") or ""), encoding="utf-8")
     return target

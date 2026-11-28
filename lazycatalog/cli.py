@@ -12,8 +12,6 @@ from typing import Any, Dict, List, Optional
 from . import catalog, config, llm, omdb, scan, tmdb, trash
 from .lock import AlreadyRunning, held
 
-LOCK_NAME = "run.lock"
-
 
 def _say(message: str = "") -> None:
     print(message, flush=True)
@@ -309,7 +307,7 @@ def _run(cfg: Dict[str, Any], args: argparse.Namespace, rebuild: bool) -> int:
         kwargs["settle_rounds"] = 0
         kwargs["force_ready"] = True
 
-    lock_path = config.state_dir(cfg) / LOCK_NAME
+    lock_path = config.state_dir(cfg) / catalog.LOCK_NAME
     try:
         with held(lock_path):
             runner = catalog.rebuild if rebuild else catalog.update
@@ -512,25 +510,24 @@ def cmd_web(args: argparse.Namespace) -> int:
     return 0
 
 
-DEFAULT_PORT = 8770
-
-
 def cmd_serve(args: argparse.Namespace) -> int:
-    """Serve the library page locally so posters can hand a file to VLC."""
+    """Serve the library page locally, so its mutating controls work."""
     import errno
     import subprocess as sp
 
     from . import serve
 
     cfg = config.load()
-    url = "http://127.0.0.1:{}/".format(args.port)
+    port = cfg["serve_port"] if args.port is None else args.port
+    host = cfg["serve_host"] if args.host is None else args.host
+    url = "http://{}:{}/".format(host, port)
 
     def show() -> None:
-        if not args.no_open:
+        if not args.no_open and sys.platform == "darwin":
             sp.run(["open", "-a", args.browser, url])
 
     try:
-        server, url, _token = serve.start(cfg, args.port)
+        server, url, _token = serve.start(cfg, port, host=host)
     except OSError as exc:
         if exc.errno in (errno.EADDRINUSE, errno.EACCES):
             # Something is already serving here: show that one rather than
@@ -540,8 +537,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
             return 0
         raise
 
-    _say("Serving {}".format(url))
-    _say("Click a poster in the detail view to play it in VLC. Ctrl+C stops.")
+    _say("Serving {}  Ctrl+C stops.".format(url))
     show()
     try:
         server.serve_forever()
@@ -847,9 +843,11 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers.add_parser("web", help="rebuild the browsable page and print its path")
 
     server = subparsers.add_parser(
-        "serve", help="serve the library page locally and open it")
-    server.add_argument("--port", type=int, default=DEFAULT_PORT,
-                        help="port to listen on (default: {})".format(DEFAULT_PORT))
+        "serve", help="serve the library page (LAN or localhost)")
+    server.add_argument("--port", type=int, default=None,
+                        help="port to listen on (default: from config)")
+    server.add_argument("--host", default=None,
+                        help="address to bind (default: from config)")
     server.add_argument("--browser", default="Safari", help="browser to open")
     server.add_argument("--no-open", action="store_true",
                         help="start the server without opening a browser")
