@@ -1,5 +1,6 @@
 import json
 import os
+import plistlib
 import socket
 import tempfile
 import threading
@@ -319,6 +320,125 @@ class PlayEndpointTest(ServeTestBase):
         status, body = self.post("play", {"key": "Empty"})
         self.assertEqual(status, 409)
         self.assertIn("No video file", body["error"])
+
+
+class EpisodesTest(ServeTestBase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name) / "TV"
+        self.root.mkdir()
+        for rel in ("Show/Season 01/Show.S01E02.mkv",
+                    "Show/Season 01/Show.S01E01.mkv",
+                    "Show/Season 02/Show.S02E01.mkv",
+                    "Show/Extras/Making of.mkv"):
+            make(self.root, rel)
+        make(self.root, "Her (2013)/Her.mp4")
+        self.cfg = dict(config.DEFAULTS, library_path=str(self.root))
+        catalog.update(self.cfg, settle_rounds=0)
+
+        first = self.root / "Show" / "Season 01" / "Show.S01E01.mkv"
+        latest = self.root / "Show" / "Season 02" / "Show.S02E01.mkv"
+        urls = [first.as_uri(), latest.as_uri()]
+        self.vlc_prefs = Path(self.tmp.name) / "vlc.plist"
+        with self.vlc_prefs.open("wb") as fh:
+            plistlib.dump({"recentlyPlayedMediaList": urls,
+                           "recentlyPlayedMedia": {urls[0]: 600}}, fh)
+
+        self.launched = []
+        self.server, self.url, self.token = serve.start(
+            self.cfg, 0, launcher=self._fake_launch, vlc_prefs=self.vlc_prefs,
+            jellyfin_lookup=lambda: {})
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def get(self, path, token=None):
+        request = urllib.request.Request(
+            self.url + path.lstrip("/"),
+            headers={"X-Lazy-Token": self.token if token is None else token})
+        try:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                return response.status, json.loads(response.read())
+        except urllib.error.HTTPError as exc:
+            return exc.code, json.loads(exc.read())
+
+    def test_episodes_are_ordered_with_positions_and_last_watched(self):
+        status, body = self.get("/episodes?key=Show")
+        self.assertEqual(status, 200)
+        self.assertTrue(body["ok"])
+        self.assertEqual("Show", body["title"])
+        self.assertEqual([e["path"] for e in body["episodes"]], [
+            "Season 01/Show.S01E01.mkv",
+            "Season 01/Show.S01E02.mkv",
+            "Season 02/Show.S02E01.mkv",
+            "Extras/Making of.mkv",
+        ])
+        self.assertEqual([e["position"] for e in body["episodes"]],
+                         [600, None, None, None])
+        self.assertEqual(body["last"], "Season 02/Show.S02E01.mkv")
+
+    def test_without_the_token_no_listing(self):
+        status, _ = self.get("/episodes?key=Show", token="wrong")
+        self.assertEqual(status, 403)
+
+    def test_an_unknown_key_is_refused(self):
+        status, body = self.get("/episodes?key=Missing")
+        self.assertEqual(status, 409)
+        self.assertIn("isn't in the catalogue", body["error"])
+
+    def test_a_film_is_not_a_series(self):
+        query = urllib.parse.urlencode({"key": "Her (2013)"})
+        status, body = self.get("/episodes?" + query)
+        self.assertEqual(status, 409)
+        self.assertIn("isn't a series", body["error"])
+
+    def test_a_missing_key_is_a_bad_request(self):
+        status, _ = self.get("/episodes")
+        self.assertEqual(status, 400)
+
+    def test_episodes_are_404_without_a_launcher_on_linux(self):
+        with mock.patch.object(serve.sys, "platform", "linux"):
+            server, url, token = serve.start(
+                self.cfg, 0, vlc_prefs=self.vlc_prefs, jellyfin_lookup=lambda: {})
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            request = urllib.request.Request(
+                url + "episodes?key=Show", headers={"X-Lazy-Token": token})
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(request, timeout=5)
+            self.assertEqual(ctx.exception.code, 404)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+
+    def test_a_chosen_episode_launches(self):
+        status, body = self.post("play", {"key": "Show",
+                                          "episode": "Season 01/Show.S01E02.mkv"})
+        self.assertEqual(status, 200)
+        self.assertTrue(body["ok"])
+        self.assertEqual(self.launched[0].name, "Show.S01E02.mkv")
+
+    def test_paths_outside_the_folder_are_refused(self):
+        for attempt in ("../Her (2013)/Her.mp4", "/etc/passwd",
+                        "Season 01/../../Her (2013)/Her.mp4"):
+            with self.subTest(attempt=attempt):
+                status, body = self.post("play", {"key": "Show", "episode": attempt})
+                self.assertEqual(status, 409)
+                self.assertIn("isn't in this title's folder", body["error"])
+        self.assertEqual(self.launched, [])
+
+    def test_episode_must_be_a_string(self):
+        status, _ = self.post("play", {"key": "Show", "episode": 5})
+        self.assertEqual(status, 400)
+        self.assertEqual(self.launched, [])
+
+    def test_the_page_still_works(self):
+        for path in ("", "index.html"):
+            with urllib.request.urlopen(self.url + path, timeout=5) as response:
+                self.assertEqual(response.status, 200)
+        with urllib.request.urlopen(self.url, timeout=5) as response:
+            self.assertIn("loadEpisodes", response.read().decode())
 
 
 class PlayDisabledTest(unittest.TestCase):

@@ -21,6 +21,7 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.request
 from functools import partial
@@ -28,9 +29,9 @@ from html import escape
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Tuple
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse, urlsplit
 
-from . import catalog, config, jellyfin, lock, render_web, trash
+from . import catalog, config, jellyfin, lock, render_web, scan, trash, vlc
 from .cache import Cache
 
 MAX_BODY = 4096
@@ -52,10 +53,24 @@ def _launch(path: Path, player: str) -> Tuple[bool, str]:
 class Player:
     """Resolves a cache key to a real file and hands it to a macOS app."""
 
-    def __init__(self, cfg: Dict[str, Any], launcher=None):
+    def __init__(self, cfg: Dict[str, Any], launcher=None, vlc_prefs=None):
         self.cfg = cfg
         self.player = cfg.get("player") or "VLC"
         self.launcher = launcher or partial(_launch, player=self.player)
+        self.vlc_prefs = vlc_prefs
+
+    def _title(self, key: str) -> Tuple[Optional[Dict[str, Any]], Optional[Path],
+                                       Optional[str]]:
+        """The cached record and its folder on disk, or a reason it isn't there."""
+        cache = Cache.load(config.state_dir(self.cfg) / catalog.CACHE_NAME,
+                           readonly=True)
+        record = cache.get(key)
+        if record is None:
+            return None, None, "That title isn't in the catalogue."
+        title = catalog.title_path(self.cfg, record)
+        if title is None or not title.exists():
+            return None, None, "The file has moved or been deleted."
+        return record, title, None
 
     def _lookup(self, key: str) -> Tuple[Optional[Path], Optional[str]]:
         cache = Cache.load(config.state_dir(self.cfg) / catalog.CACHE_NAME,
@@ -84,10 +99,77 @@ class Player:
             return None, "The file has moved or been deleted."
         return path, None
 
-    def play(self, key: str) -> Tuple[bool, str]:
-        path, error = self._lookup(key)
+    def episodes(self, key: str) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+        """List a series' video files with VLC's stopped-at position for each."""
+        record, title, error = self._title(key)
+        if error:
+            return None, error
+        if record.get("kind") != "series":
+            return None, "That title isn't a series."
+
+        entry = scan.scan_folder(title)
+        videos = sorted(entry.videos, key=lambda v: (
+            v.extra, v.season is None, v.season or 0,
+            v.episode is None, v.episode or 0, v.path.name.lower()))
+        order, positions = vlc.history(self.vlc_prefs)
+        newest = {path: i for i, path in enumerate(order)}
+
+        def keys(path: Path) -> Tuple[str, str]:
+            return (unicodedata.normalize("NFC", str(path)),
+                    unicodedata.normalize("NFC", str(path.resolve())))
+
+        def stopped_at(path: Path) -> Optional[int]:
+            for candidate in keys(path):
+                if candidate in positions:
+                    return positions[candidate]
+            return None
+
+        def recency(path: Path) -> int:
+            found = [newest[c] for c in keys(path) if c in newest]
+            return max(found) if found else -1
+
+        listing = []
+        last = None
+        last_index = -1
+        for video in videos:
+            relative = video.path.relative_to(title).as_posix()
+            listing.append({
+                "path": relative,
+                "season": video.season,
+                "episode": video.episode,
+                "name": video.path.stem,
+                "extra": video.extra,
+                "position": stopped_at(video.path),
+            })
+            index = recency(video.path)
+            if index > last_index:
+                last_index, last = index, relative
+        return ({"title": record.get("title") or key, "episodes": listing,
+                 "last": last}, None)
+
+    def play(self, key: str, episode: Optional[str] = None) -> Tuple[bool, str]:
+        if episode is None:
+            path, error = self._lookup(key)
+            if error:
+                return False, error
+            return self.launcher(path)
+
+        record, title, error = self._title(key)
         if error:
             return False, error
+        if record.get("kind") != "series":
+            return False, "That title isn't a series."
+        entry = scan.scan_folder(title)
+        allowed = {v.path.relative_to(title).as_posix() for v in entry.videos}
+        if episode not in allowed:
+            return False, "That episode isn't in this title's folder."
+        path = (title / episode).resolve()
+        try:
+            path.relative_to(title.resolve())
+        except ValueError:
+            return False, "That file is outside the library."
+        if not path.is_file():
+            return False, "The file has moved or been deleted."
         return self.launcher(path)
 
 
@@ -171,7 +253,28 @@ class Handler(SimpleHTTPRequestHandler):
         return True
 
     def do_GET(self) -> None:
-        if self.path in ("/", "/index.html"):
+        split = urlsplit(self.path)
+        route = split.path
+        if route == "/episodes":
+            if not self.can_play:
+                self._json(404, {"ok": False, "error": "Unknown endpoint."})
+                return
+            if not self._authorised():
+                self._json(403, {"ok": False, "error": "Not allowed."})
+                return
+            keys = parse_qs(split.query).get("key", [])
+            if len(keys) != 1:
+                self._json(400, {"ok": False, "error": "Bad request."})
+                return
+            listing, error = self.player.episodes(keys[0])
+            if error:
+                self._json(409, {"ok": False, "error": error})
+                return
+            payload: Dict[str, Any] = {"ok": True}
+            payload.update(listing or {})
+            self._json(200, payload)
+            return
+        if route in ("/", "/index.html"):
             cache_path = config.state_dir(self.cfg) / catalog.CACHE_NAME
             if not cache_path.is_file():
                 html = (
@@ -234,7 +337,11 @@ class Handler(SimpleHTTPRequestHandler):
             return
 
         if self.path == "/play":
-            ok, message = self.player.play(key)
+            episode = payload.get("episode")
+            if "episode" in payload and not isinstance(episode, str):
+                self._json(400, {"ok": False, "error": "Bad request."})
+                return
+            ok, message = self.player.play(key, episode)
         else:
             try:
                 # The same lock the CLI's update takes, so a web request cannot
@@ -258,12 +365,12 @@ class Handler(SimpleHTTPRequestHandler):
 
 def start(cfg: Dict[str, Any], port: int = 0, host: str = "127.0.0.1",
           launcher=None, trasher=None,
-          jellyfin_lookup: Optional[Callable[[], Dict[str, str]]] = None
-          ) -> Tuple[ThreadingHTTPServer, str, str]:
+          jellyfin_lookup: Optional[Callable[[], Dict[str, str]]] = None,
+          vlc_prefs=None) -> Tuple[ThreadingHTTPServer, str, str]:
     """Start the server on `host`. Returns (server, url, token)."""
     token = secrets.token_urlsafe(24)
     can_play = launcher is not None or sys.platform == "darwin"
-    player = Player(cfg, launcher=launcher)
+    player = Player(cfg, launcher=launcher, vlc_prefs=vlc_prefs)
     if jellyfin_lookup is None:
         jellyfin_lookup = _cached_ids(cfg)
     handler = partial(Handler, cfg=cfg, token=token, player=player,

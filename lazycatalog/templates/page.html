@@ -238,6 +238,46 @@ dialog[open] { animation: lift .32s var(--ease); }
 .art .play:focus-visible { outline: 2px solid var(--lamp); outline-offset: 3px; }
 .art button.play[aria-busy="true"] .cue, .art button.play[aria-busy="true"]::after { opacity: 1; }
 
+/* ---- episodes ---- */
+.episodes {
+  max-height: 340px; overflow-y: auto; margin: 0 0 20px;
+  border-top: 1px solid var(--rule);
+}
+.ep-note {
+  font: 400 11px/1.6 var(--util); letter-spacing: .1em; text-transform: uppercase;
+  color: var(--dim); margin: 14px 0;
+}
+.ep-season {
+  font: 400 10px/1 var(--util); letter-spacing: .18em; text-transform: uppercase;
+  color: var(--dim); margin: 18px 0 8px;
+}
+.ep-list { list-style: none; margin: 0; padding: 0; }
+button.ep {
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  padding: 9px 8px; border: 0; border-bottom: 1px solid var(--rule);
+  border-left: 2px solid transparent; background: transparent; color: inherit;
+  text-align: left; font: inherit; cursor: pointer;
+  transition: background .18s var(--ease), border-color .18s var(--ease);
+}
+button.ep:hover, button.ep:focus-visible {
+  background: rgba(224,163,60,.07); border-left-color: var(--lamp); outline: none;
+}
+button.ep.last { border-left-color: var(--lamp); }
+button.ep[aria-busy="true"] { opacity: .6; }
+.ep-code {
+  flex: 0 0 54px; font: 400 10.5px/1.4 var(--util); letter-spacing: .08em;
+  color: var(--lamp);
+}
+.ep-name {
+  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; font-size: 14px;
+}
+.ep-pos, .ep-badge {
+  flex: 0 0 auto; font: 400 10px/1 var(--util); letter-spacing: .08em;
+  text-transform: uppercase; color: var(--dim);
+}
+.ep-badge { color: var(--lamp); }
+
 .toast {
   position: fixed; left: 50%; bottom: 30px; transform: translate(-50%, 16px);
   z-index: 60; background: var(--house-2); border: 1px solid var(--rule-2);
@@ -317,6 +357,20 @@ const CAN_PLAY = __CANPLAY__;
 const $ = (id) => document.getElementById(id);
 const state = { q: "", sort: "title", unwatched: false, plates: false,
                 kind: null, genres: new Set(), moods: new Set() };
+let sheetKey = null;
+
+function storageGet(key) {
+  try { return localStorage.getItem(key); } catch (err) { return null; }
+}
+function storageSet(key, value) {
+  try { localStorage.setItem(key, value); } catch (err) { return; }
+}
+function fmt(seconds) {
+  const n = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(n / 3600), m = Math.floor((n % 3600) / 60), s = n % 60;
+  const pad = (v) => String(v).padStart(2, "0");
+  return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+}
 
 const LONGEST = Math.max(120, ...DATA.map(d => d.runtime || 0));
 
@@ -550,13 +604,129 @@ async function play(d, button) {
   }
 }
 
+function epCode(ep) {
+  if (ep.season === null || ep.season === undefined) return ep.name;
+  const s = String(ep.season).padStart(2, "0");
+  if (ep.episode === null || ep.episode === undefined) return "S" + s;
+  return "S" + s + "E" + String(ep.episode).padStart(2, "0");
+}
+
+function epGroup(ep) {
+  if (ep.extra) return "Extras";
+  if (ep.season === null || ep.season === undefined) return "Episodes";
+  return ep.season === 0 ? "Specials" : "Season " + ep.season;
+}
+
+function renderEpisodes(d, host, result) {
+  const paths = result.episodes.map(ep => ep.path);
+  const remembered = storageGet("lazy-last:" + d.key);
+  const last = paths.includes(remembered) ? remembered : result.last;
+  const wrap = document.createElement("div");
+  let heading = null, list = null;
+  result.episodes.forEach(ep => {
+    const group = epGroup(ep);
+    if (group !== heading) {
+      heading = group;
+      const h = document.createElement("h3");
+      h.className = "ep-season";
+      h.textContent = group;
+      wrap.append(h);
+      list = document.createElement("ol");
+      list.className = "ep-list";
+      wrap.append(list);
+    }
+    const li = document.createElement("li");
+    const b = document.createElement("button");
+    const isLast = ep.path === last;
+    b.type = "button";
+    b.className = "ep" + (isLast ? " last" : "");
+    b.dataset.path = ep.path;
+    if (isLast) b.setAttribute("aria-current", "true");
+    b.innerHTML = `<span class="ep-code">${esc(epCode(ep))}</span>` +
+      `<span class="ep-name">${esc(ep.name)}</span>` +
+      (ep.position != null
+        ? `<span class="ep-pos">stopped at ${esc(fmt(ep.position))}</span>` : "") +
+      (isLast ? '<span class="ep-badge">Last watched</span>' : "");
+    b.onclick = () => playEpisode(d, ep.path, b);
+    li.append(b);
+    list.append(li);
+  });
+  host.textContent = "";
+  host.append(wrap);
+  const active = host.querySelector("button.ep.last");
+  if (active) active.scrollIntoView({ block: "nearest" });
+}
+
+async function loadEpisodes(d) {
+  const host = $("sheetBody").querySelector(".episodes");
+  if (!host) return;
+  try {
+    const response = await fetch("/episodes?key=" + encodeURIComponent(d.key),
+      { headers: { "X-Lazy-Token": TOKEN } });
+    const result = await response.json();
+    if (sheetKey !== d.key) return;
+    if (!result.ok) {
+      host.innerHTML = `<p class="ep-note">${esc(result.error || "Couldn't load episodes.")}</p>`;
+      return;
+    }
+    renderEpisodes(d, host, result);
+  } catch (err) {
+    if (sheetKey === d.key) {
+      host.innerHTML = '<p class="ep-note">Couldn\'t reach the lazy-catalog server.</p>';
+    }
+  }
+}
+
+async function playEpisode(d, path, button) {
+  if (button.getAttribute("aria-busy") === "true") return;
+  button.setAttribute("aria-busy", "true");
+  try {
+    const response = await fetch("/play", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Lazy-Token": TOKEN },
+      body: JSON.stringify({ key: d.key, episode: path }),
+    });
+    const result = await response.json();
+    if (result.ok) {
+      storageSet("lazy-last:" + d.key, path);
+      if (sheetKey === d.key) {
+        const host = $("sheetBody").querySelector(".episodes");
+        if (host) {
+          host.querySelectorAll("button.ep.last").forEach(el => {
+            el.classList.remove("last");
+            el.removeAttribute("aria-current");
+            const old = el.querySelector(".ep-badge");
+            if (old) old.remove();
+          });
+          button.classList.add("last");
+          button.setAttribute("aria-current", "true");
+          const badge = document.createElement("span");
+          badge.className = "ep-badge";
+          badge.textContent = "Last watched";
+          button.append(badge);
+        }
+      }
+      toast(result.message);
+      return;
+    }
+    toast(result.error, true);
+  } catch (err) {
+    toast("Couldn't reach the lazy-catalog server.", true);
+  } finally {
+    button.setAttribute("aria-busy", "false");
+  }
+}
+
 function openSheet(d) {
+  sheetKey = d.key;
   const image = d.poster ? `<img src="${esc(d.poster)}" alt="">`
                          : `<div class="none">${esc(d.title)}</div>`;
-  const label = d.kind === "series" ? "Play first episode" : "Play in VLC";
-  const art = TOKEN && CAN_PLAY && d.playable
-    ? `<button class="play" type="button" title="${esc(label)}">${image}
-         <span class="cue">${PLAY_ICON}<span>${esc(label)}</span></span></button>`
+  const canPlay = TOKEN && CAN_PLAY && d.playable;
+  const series = canPlay && d.kind === "series";
+  const art = series ? image
+    : canPlay
+      ? `<button class="play" type="button" title="Play in VLC">${image}
+         <span class="cue">${PLAY_ICON}<span>Play in VLC</span></span></button>`
     : d.jellyfin
       ? `<a class="play" href="${esc(d.jellyfin)}" target="_blank" rel="noopener" title="Open in Jellyfin">${image}
           <span class="cue">${PLAY_ICON}<span>Open in Jellyfin</span></span></a>`
@@ -568,6 +738,7 @@ function openSheet(d) {
       <h2>${esc(d.title)}${d.year ? ` <span class="year">${d.year}</span>` : ""}</h2>
       <div class="facts">${factsHtml(d)}${d.watched ? " &nbsp;·&nbsp; seen" : ""}</div>
       ${d.overview ? `<p class="overview">${esc(d.overview)}</p>` : ""}
+      ${series ? '<div class="episodes" aria-live="polite"><p class="ep-note">Loading episodes…</p></div>' : ""}
       <dl>
         ${dd(d.kind === "series" ? "Creator" : "Director", esc(d.director || ""))}
         ${dd("Cast", esc((d.cast || []).join(", ")))}
@@ -589,6 +760,7 @@ function openSheet(d) {
   const remove = $("sheetBody").querySelector("button.remove");
   if (remove) remove.onclick = () => del(d, remove);
   $("sheet").showModal();
+  if (series) loadEpisodes(d);
 }
 
 $("q").addEventListener("input", e => { state.q = e.target.value.trim(); render(); });
