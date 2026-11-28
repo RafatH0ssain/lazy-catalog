@@ -50,7 +50,10 @@ def _season_line(record: Dict[str, Any]) -> str:
     seasons = record.get("seasons") or {}
     numbers = sorted(int(n) for n in seasons if int(n) > 0)
     if not numbers:
-        return ""
+        # Only specials so far (a show still airing can start with an S00 teaser):
+        # still say something, so every series tile carries the same lines.
+        count = record.get("specials") or 0
+        return "{} special{}".format(count, "" if count == 1 else "s") if count else ""
     span = ("Season {}".format(numbers[0]) if len(numbers) == 1
             else "Seasons {}\u2013{}".format(numbers[0], numbers[-1]))
     line = "{} · {} episodes".format(span, record.get("episode_count") or 0)

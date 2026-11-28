@@ -176,6 +176,17 @@ class MatchTest(unittest.TestCase):
         self.assertGreaterEqual(len(opener.calls), 2)
 
 
+    def test_search_drops_a_trailing_dash_note_when_nothing_matched(self):
+        opener = opener_for({
+            "query=Twin+Peaks+Fire+Walk+with+Me&": {"results": [
+                {"id": 1923, "title": "Twin Peaks: Fire Walk with Me",
+                 "release_date": "1992-05-16", "popularity": 9.0}]},
+        })
+        client = tmdb.Client("key", opener=opener)
+        found = client.search("Twin Peaks Fire Walk with Me - David Lynch Remastered",
+                              1992, "film")
+        self.assertEqual(found["id"], 1923)
+
 class NormaliseTest(unittest.TestCase):
     def test_movie_fields(self):
         out = tmdb.normalise(MOVIE_DETAILS, "film")

@@ -458,20 +458,20 @@ function plate(d) {
 
 function factsHtml(d) {
   const mark = d.verified ? "" : '<span class="unverified">~</span>';
-  // Two lines, what it is and how it rated, and no piece is split across a
-  // wrap: "★ 6.6" on one line and "MC 49" on the next reads as two facts.
-  // Genres may wrap (a long TMDB genre list is wider than a phone column).
+  // Always the same three lines, each only when it has something: what it is
+  // (genres), how long (runtime, or seasons for a series), how it rated. A
+  // line never starts with a separator, and no rating is split across a wrap.
   const nw = s => `<span class="nw">${s}</span>`;
-  const what = [], rated = [];
-  if ((d.genres || []).length) what.push(mark + esc(d.genres.slice(0, 3).join(" / ")));
-  if (d.kind === "series") { if (d.seasonLine) what.push(nw(esc(d.seasonLine))); }
-  else if (d.runtimeLabel) what.push(nw(esc(d.runtimeLabel)));
+  const line = bits => bits.length
+    ? `<span class="fl">${bits.join(" &nbsp;·&nbsp; ")}</span>` : "";
+  const genres = (d.genres || []).length ? [mark + esc(d.genres.slice(0, 3).join(" / "))] : [];
+  const span = d.kind === "series"
+    ? (d.seasonLine ? [nw(esc(d.seasonLine))] : [])
+    : (d.runtimeLabel ? [nw(esc(d.runtimeLabel))] : []);
+  const rated = [];
   if (d.rating) rated.push(nw(`<span class="star">${mark}★ ${d.rating.toFixed(1)}</span>`));
   if (d.scores) rated.push(nw(`<span class="scores">${esc(d.scores)}</span>`));
-  const line = bits => bits.length
-    ? `<span class="fl">${bits.join(" &nbsp;·&nbsp; ")}</span>`
-    : "";
-  return line(what) + line(rated);
+  return line(genres) + line(span) + line(rated);
 }
 
 function row(d) {
@@ -480,8 +480,7 @@ function row(d) {
   b.innerHTML = `${plate(d)}
     <div class="aside-wrap">
       <div class="head">
-        <h2>${esc(d.title)}</h2>
-        ${d.year ? `<span class="year">${d.year}</span>` : ""}
+        <h2>${esc(d.title)}${d.year ? ` <span class="year">${d.year}</span>` : ""}</h2>
         ${d.watched ? '<span class="seen">seen</span>' : ""}
       </div>
       <div class="facts">${factsHtml(d)}</div>

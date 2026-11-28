@@ -67,6 +67,12 @@ class RenderWebTest(unittest.TestCase):
                    seasons={"1": 26, "2": 26}, episode_count=52)])
         self.assertEqual(payload_of(html)[0]["seasonLine"], "Seasons 1–2 · 52 episodes")
 
+    def test_a_series_of_only_specials_still_gets_a_season_line(self):
+        html = render_web.render([
+            record("a", "IT: Welcome to Derry", 2025, kind="series",
+                   seasons={"0": 1}, specials=1, episode_count=0)])
+        self.assertEqual(payload_of(html)[0]["seasonLine"], "1 special")
+
     def test_a_title_cannot_close_the_script_tag(self):
         """A folder can be named anything, including "</script>"."""
         html = render_web.render([record("a", "<script>alert(1)</script>", 2013)])

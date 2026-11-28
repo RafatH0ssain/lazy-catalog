@@ -97,7 +97,12 @@ class Client:
             # The folder's year is often the release year of the rip, not the
             # film. Retry without it before giving up.
             return self.search(title, None, kind)
-        return _best_match(results, title, year, kind)
+        match = _best_match(results, title, year, kind)
+        if match is None and " - " in title:
+            # A release note after a dash ("... - David Lynch Remastered")
+            # is not part of the title.
+            return self.search(title.split(" - ")[0].strip(), year, kind)
+        return match
 
     def details(self, tmdb_id: int, kind: str) -> Dict[str, Any]:
         path = "/tv/{}".format(tmdb_id) if kind == "series" else "/movie/{}".format(tmdb_id)
