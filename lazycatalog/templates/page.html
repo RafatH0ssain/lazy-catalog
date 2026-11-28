@@ -9,21 +9,23 @@
    small and hand-picked, so the page is built for reading and deciding, not
    for endless scrolling. Type does the work; colour is a darkened auditorium. */
 :root {
-  /* Noir: greys only, so the posters carry all the colour. Red is kept for
-     the one destructive action. */
+  /* Marquee: black, one cinema-sign yellow, condensed capitals for titles.
+     Each tile glows with its own blurred poster. Red is kept for the one
+     destructive action. */
   color-scheme: dark;
-  --house:    #121212;
+  --house:    #0b0b0b;
   --house-2:  #1b1b1b;
   --paper:    #f5f5f5;
   --paper-2:  #bdbdbd;
   --dim:      #8a8a8a;
-  --accent:   #ffffff;
+  --accent:   #ffc22e;
   --danger:   #e5484d;
   --fill:     #262626;
   --rule:     rgba(255,255,255,.09);
   --rule-2:   rgba(255,255,255,.2);
   --sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
-  --display: var(--sans);
+  --display: "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow",
+    sans-serif-condensed, var(--sans);
   --body: var(--sans);
   --util: var(--sans);
   --ease: cubic-bezier(.2,.6,.35,1);
@@ -140,7 +142,7 @@ option { background: var(--house-2); font-family: var(--body); text-transform: n
    a long plot doesn't leave its neighbours sitting in empty space. */
 @media (min-width: 900px) {
   .listing { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: 36px; }
+    column-gap: 16px; }
   .listing .row { padding: 24px 12px; grid-template-columns: 132px 1fr; gap: 20px; }
   .listing .plate { align-self: start; }
   /* Cards in a grid row share a height; moods and the runtime bar sit at the
@@ -303,11 +305,16 @@ button.ep[aria-busy="true"] { opacity: .6; }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
-/* Noir type: sentence case for content; small caps-style labels stay for
+/* Content in sentence case; small caps-style labels stay for
    section headings only. */
-h1 { font-weight: 500; letter-spacing: -.035em; }
-.row h2, .sheet h2 { font-weight: 500; letter-spacing: -.02em; }
-.row h2 { font-size: 21px; }
+h1 { font-weight: 700; text-transform: uppercase; letter-spacing: -.01em;
+  font-size: clamp(48px, 10vw, 104px); line-height: .86; max-width: none;
+  color: var(--accent); }
+.masthead { border-bottom: 3px solid var(--accent); }
+.ledger b { color: var(--accent); }
+.row h2, .sheet h2 { font-weight: 700; text-transform: uppercase; letter-spacing: .01em; }
+.row h2 { font-size: 25px; line-height: 1.05; }
+.year { color: var(--accent); }
 .facts, .year, .ledger, select, .tag, .moods .pill, .seen, .toast,
 .sheet button.seen-toggle, .sheet button.remove, .sheet a.tmdb,
 .ep-note, .ep-code, .ep-pos, .ep-badge, .art .play .cue {
@@ -318,9 +325,26 @@ h1 { font-weight: 500; letter-spacing: -.035em; }
 .tag { font-size: 12px; border-radius: 999px; }
 .tag[aria-pressed="true"] { background: var(--accent); border-color: var(--accent);
   color: #111; }
-.moods .pill { font-size: 11px; color: #ddd; background: var(--fill); border: 0;
-  padding: 4px 9px; }
-.facts .star { color: var(--paper); }
+.moods .pill { font-size: 11px; color: var(--accent); background: rgba(0,0,0,.25);
+  border: 1px solid rgba(255,194,46,.45); padding: 3px 9px; }
+.facts .star { color: var(--accent); }
+.tag:hover { border-color: rgba(255,194,46,.55); }
+
+/* Backdrop tiles: the poster blurred behind, darkened toward the text side. */
+.listing { border-top: 0; }
+.listing .row { position: relative; overflow: hidden; isolation: isolate;
+  border: 0; border-radius: 16px; margin-bottom: 16px; background: #161616;
+  padding: 20px 16px; }
+.listing .row::before { content: ""; position: absolute; inset: -40px; z-index: -2;
+  background: var(--bg, none) center / cover; filter: blur(34px) saturate(1.5);
+  opacity: .55; }
+.listing .row::after { content: ""; position: absolute; inset: 0; z-index: -1;
+  background: linear-gradient(90deg, rgba(11,11,11,.35), rgba(11,11,11,.84) 45%); }
+.listing .row:hover { background: #1c1c1c; }
+.listing .row:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.listing .plate { border: 0; border-radius: 10px; box-shadow: 0 18px 40px -12px #000; }
+.row:hover .plate { border-color: transparent; }
+.synopsis { color: #d6d6d6; }
 .facts .unverified { color: var(--dim); }
 .seen { background: var(--paper); color: #111; }
 ::selection { background: #444; color: #fff; }
@@ -478,6 +502,8 @@ function factsHtml(d) {
 function row(d) {
   const b = document.createElement("button");
   b.className = "row";
+  // The tile sits on a blurred copy of its own poster.
+  if (d.poster) b.style.setProperty("--bg", `url(${JSON.stringify(d.poster)})`);
   b.innerHTML = `${plate(d)}
     <div class="aside-wrap">
       <div class="head">
