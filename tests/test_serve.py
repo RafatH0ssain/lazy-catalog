@@ -9,7 +9,7 @@ import urllib.request
 from pathlib import Path
 
 from lazycatalog import catalog, config, serve
-from lazycatalog.cache import Cache, new_record
+from lazycatalog.cache import Cache
 
 
 def make(root: Path, rel: str, size: int = 1024) -> Path:
