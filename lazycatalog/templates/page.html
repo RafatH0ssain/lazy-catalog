@@ -695,6 +695,12 @@ async function loadEpisodes(d) {
   try {
     const response = await fetch("/episodes?key=" + encodeURIComponent(d.key),
       { headers: { "X-Lazy-Token": TOKEN } });
+    if (!(response.headers.get("Content-Type") || "").includes("json")) {
+      // An older server process renders this page but has no /episodes.
+      if (sheetKey === d.key) host.innerHTML =
+        '<p class="ep-note">This page server is out of date. Stop it and run movies again.</p>';
+      return;
+    }
     const result = await response.json();
     if (sheetKey !== d.key) return;
     if (!result.ok) {
