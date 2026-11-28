@@ -9,38 +9,38 @@
    small and hand-picked, so the page is built for reading and deciding, not
    for endless scrolling. Type does the work; colour is a darkened auditorium. */
 :root {
+  /* Noir: greys only, so the posters carry all the colour. Red is kept for
+     the one destructive action. */
   color-scheme: dark;
-  --house:    #15100f;   /* house lights down, warm not blue */
-  --house-2:  #1d1614;
-  --paper:    #ece2d2;   /* programme stock */
-  --paper-2:  #c9bdac;
-  --dim:      #9d9084;
-  --velvet:   #7d2b3f;   /* seat upholstery */
-  --lamp:     #e0a33c;   /* projector lamp */
-  --rule:     rgba(236,226,210,.13);
-  --rule-2:   rgba(236,226,210,.26);
-  --display: "Bodoni 72", Didot, "Playfair Display", "Times New Roman", serif;
-  --body: "Iowan Old Style", Charter, Georgia, "Times New Roman", serif;
-  --util: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --house:    #121212;
+  --house-2:  #1b1b1b;
+  --paper:    #f5f5f5;
+  --paper-2:  #bdbdbd;
+  --dim:      #8a8a8a;
+  --accent:   #ffffff;
+  --danger:   #e5484d;
+  --fill:     #262626;
+  --rule:     rgba(255,255,255,.09);
+  --rule-2:   rgba(255,255,255,.2);
+  --sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --display: var(--sans);
+  --body: var(--sans);
+  --util: var(--sans);
   --ease: cubic-bezier(.2,.6,.35,1);
 }
 * { box-sizing: border-box; }
 body {
   margin: 0; background: var(--house); color: var(--paper);
   font: 15px/1.6 var(--body); -webkit-font-smoothing: antialiased;
-  background-image:
-    radial-gradient(120% 70% at 50% -10%, rgba(125,43,63,.20), transparent 62%),
-    radial-gradient(80% 50% at 100% 0%, rgba(224,163,60,.07), transparent 60%);
-  background-attachment: fixed;
 }
 .wrap { max-width: 1440px; margin: 0 auto; padding: 0 28px 96px; }
-::selection { background: var(--velvet); color: var(--paper); }
+::selection { background: var(--danger); color: var(--paper); }
 
 /* ---- masthead ---- */
 .masthead { padding: 74px 0 26px; border-bottom: 2px solid var(--rule-2); }
 .eyebrow {
   font: 400 11px/1 var(--util); letter-spacing: .30em; text-transform: uppercase;
-  color: var(--lamp); margin-bottom: 20px;
+  color: var(--accent); margin-bottom: 20px;
 }
 h1 {
   font-family: var(--display); font-weight: 400; font-size: clamp(40px, 8vw, 74px);
@@ -69,13 +69,13 @@ input[type=search] {
   padding: 9px 0 9px 22px; letter-spacing: .02em;
 }
 input[type=search]::placeholder { color: var(--dim); }
-input[type=search]:focus { outline: none; border-bottom-color: var(--lamp); }
+input[type=search]:focus { outline: none; border-bottom-color: var(--accent); }
 select {
   font: 400 12px/1 var(--util); letter-spacing: .08em; text-transform: uppercase;
   color: var(--paper); background: transparent; border: 1px solid var(--rule-2);
   border-radius: 0; padding: 8px 10px; cursor: pointer;
 }
-select:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
+select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 option { background: var(--house-2); font-family: var(--body); text-transform: none; }
 
 .tag {
@@ -86,18 +86,16 @@ option { background: var(--house-2); font-family: var(--body); text-transform: n
               background .18s var(--ease);
 }
 .tag:hover { color: var(--paper); border-color: var(--rule-2); }
-.tag[aria-pressed="true"] { background: var(--velvet); border-color: var(--velvet);
+.tag[aria-pressed="true"] { background: var(--danger); border-color: var(--danger);
   color: var(--paper); }
-.tag:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
+.tag:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tagrow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
   padding: 16px 0 0; }
 .tagrow .label { font: 400 10px/1 var(--util); letter-spacing: .2em;
   text-transform: uppercase; color: var(--dim); margin-right: 6px; opacity: .75; }
-.count { font: 400 11px/1 var(--util); letter-spacing: .16em; text-transform: uppercase;
-  color: var(--dim); padding: 30px 0 6px; }
 
 /* ---- programme rows ---- */
-.listing { border-top: 1px solid var(--rule); }
+.listing { border-top: 1px solid var(--rule); margin-top: 26px; }
 .row {
   display: grid; grid-template-columns: 74px 1fr; gap: 22px; width: 100%;
   padding: 24px 0; border-bottom: 1px solid var(--rule); cursor: pointer;
@@ -108,13 +106,13 @@ option { background: var(--house-2); font-family: var(--body); text-transform: n
 }
 @keyframes fade { from { opacity: 0; transform: translateY(8px); } }
 .row:hover, .row:focus-visible { background: rgba(236,226,210,.032); outline: none; }
-.row:focus-visible { box-shadow: inset 2px 0 0 var(--lamp); }
+.row:focus-visible { box-shadow: inset 2px 0 0 var(--accent); }
 .plate {
   aspect-ratio: 2/3; background: var(--house-2); overflow: hidden;
   border: 1px solid var(--rule); position: relative;
   transition: border-color .22s var(--ease), transform .3s var(--ease);
 }
-.row:hover .plate { border-color: var(--lamp); transform: translateY(-2px); }
+.row:hover .plate { border-color: var(--accent); transform: translateY(-2px); }
 .plate img { width: 100%; height: 100%; object-fit: cover; display: block;
   filter: saturate(.92) contrast(1.04); }
 .plate .none { display: flex; align-items: center; justify-content: center;
@@ -131,14 +129,14 @@ option { background: var(--house-2); font-family: var(--body); text-transform: n
   text-transform: uppercase; color: var(--dim); margin-bottom: 10px; }
 .facts .fl { display: block; }
 .facts .nw { white-space: nowrap; }
-.facts .star { color: var(--lamp); }
-.facts .unverified { color: var(--velvet); }
+.facts .star { color: var(--accent); }
+.facts .unverified { color: var(--danger); }
 .facts .scores { color: var(--paper-2); }
 .synopsis { margin: 0 0 12px; max-width: 62ch; color: var(--paper-2);
   font-size: 15px; line-height: 1.65; }
 .moods { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
 .moods .pill { font: 400 9.5px/1 var(--util); letter-spacing: .1em;
-  text-transform: uppercase; color: var(--lamp); padding: 4px 8px;
+  text-transform: uppercase; color: var(--accent); padding: 4px 8px;
   border: 1px solid rgba(224,163,60,.28); border-radius: 999px; white-space: nowrap; }
 
 
@@ -147,7 +145,7 @@ option { background: var(--house-2); font-family: var(--body); text-transform: n
 @media (min-width: 900px) {
   .listing { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
     column-gap: 36px; }
-  .listing .row { padding: 24px 12px; grid-template-columns: 100px 1fr; }
+  .listing .row { padding: 24px 12px; grid-template-columns: 132px 1fr; gap: 20px; }
   .listing .plate { align-self: start; }
   /* Cards in a grid row share a height; moods and the runtime bar sit at the
      bottom so they line up across a row whatever the synopsis length. */
@@ -160,17 +158,6 @@ option { background: var(--house-2); font-family: var(--body); text-transform: n
 @media (min-width: 1320px) {
   .listing { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
-
-/* ---- plates view ---- */
-.plates { display: grid; gap: 30px 20px; padding-top: 8px;
-  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
-.plates .row { display: block; grid-template-columns: none; padding: 0;
-  border: 0; background: none; }
-.plates .row:hover { background: none; }
-.plates .aside { display: none; }
-.plates h2 { font-size: 16px; margin-top: 11px; }
-.plates .facts { margin: 3px 0 0; font-size: 10.5px; }
-.plates .facts .nw { white-space: normal; }
 
 .empty { padding: 70px 0; color: var(--dim); font-style: italic; }
 footer { margin-top: 64px; padding-top: 20px; border-top: 1px solid var(--rule);
@@ -214,21 +201,21 @@ dialog[open] { animation: lift .32s var(--ease); }
 .sheet .actions { display: flex; align-items: center; justify-content: space-between;
   gap: 16px; margin-top: 4px; }
 .sheet button.seen-toggle { font: 400 10.5px/1 var(--util); letter-spacing: .14em;
-  text-transform: uppercase; color: var(--lamp); background: none; border: 0;
+  text-transform: uppercase; color: var(--accent); background: none; border: 0;
   padding: 4px 0; cursor: pointer; border-bottom: 1px solid transparent;
   transition: color .18s var(--ease), border-color .18s var(--ease); }
-.sheet button.seen-toggle:hover { color: var(--paper); border-bottom-color: var(--lamp); }
-.sheet button.seen-toggle:focus-visible { outline: 2px solid var(--lamp); outline-offset: 3px; }
+.sheet button.seen-toggle:hover { color: var(--paper); border-bottom-color: var(--accent); }
+.sheet button.seen-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .sheet button.seen-toggle[aria-busy="true"] { color: var(--paper); }
 .sheet button.remove { font: 400 10.5px/1 var(--util); letter-spacing: .14em;
   text-transform: uppercase; color: var(--dim); background: none; border: 0;
   padding: 4px 0; cursor: pointer; border-bottom: 1px solid transparent;
   transition: color .18s var(--ease), border-color .18s var(--ease); }
-.sheet button.remove:hover { color: var(--velvet); border-bottom-color: var(--velvet); }
-.sheet button.remove:focus-visible { outline: 2px solid var(--lamp); outline-offset: 3px; }
-.sheet button.remove[aria-busy="true"] { color: var(--velvet); }
+.sheet button.remove:hover { color: var(--danger); border-bottom-color: var(--danger); }
+.sheet button.remove:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.sheet button.remove[aria-busy="true"] { color: var(--danger); }
 .sheet a.tmdb { font: 400 11px/1 var(--util); letter-spacing: .14em;
-  text-transform: uppercase; color: var(--lamp); text-decoration: none;
+  text-transform: uppercase; color: var(--accent); text-decoration: none;
   border-bottom: 1px solid currentColor; padding-bottom: 3px; }
 /* The poster in the detail view links to Jellyfin when one is configured. It
    is only a link then, so it never looks clickable when it cannot do anything. */
@@ -251,7 +238,7 @@ dialog[open] { animation: lift .32s var(--ease); }
 .art .play .cue svg { width: 34px; height: 34px; fill: var(--paper); }
 .art .play:hover::after, .art .play:focus-visible::after,
 .art .play:hover .cue, .art .play:focus-visible .cue { opacity: 1; }
-.art .play:focus-visible { outline: 2px solid var(--lamp); outline-offset: 3px; }
+.art .play:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .art button.play[aria-busy="true"] .cue, .art button.play[aria-busy="true"]::after { opacity: 1; }
 
 /* ---- episodes ---- */
@@ -276,13 +263,13 @@ button.ep {
   transition: background .18s var(--ease), border-color .18s var(--ease);
 }
 button.ep:hover, button.ep:focus-visible {
-  background: rgba(224,163,60,.07); border-left-color: var(--lamp); outline: none;
+  background: rgba(255,255,255,.05); border-left-color: var(--accent); outline: none;
 }
-button.ep.last { border-left-color: var(--lamp); }
+button.ep.last { border-left-color: var(--accent); }
 button.ep[aria-busy="true"] { opacity: .6; }
 .ep-code {
   flex: 0 0 54px; font: 400 10.5px/1.4 var(--util); letter-spacing: .08em;
-  color: var(--lamp);
+  color: var(--accent);
 }
 .ep-name {
   flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
@@ -292,7 +279,7 @@ button.ep[aria-busy="true"] { opacity: .6; }
   flex: 0 0 auto; font: 400 10px/1 var(--util); letter-spacing: .08em;
   text-transform: uppercase; color: var(--dim);
 }
-.ep-badge { color: var(--lamp); }
+.ep-badge { color: var(--accent); }
 
 .toast {
   position: fixed; left: 50%; bottom: 30px; transform: translate(-50%, 16px);
@@ -303,12 +290,12 @@ button.ep[aria-busy="true"] { opacity: .6; }
   max-width: min(560px, calc(100vw - 40px)); text-align: center;
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
-.toast.bad { border-color: var(--velvet); }
+.toast.bad { border-color: var(--danger); }
 
 .close { position: absolute; top: 16px; right: 18px; z-index: 3; width: 28px;
   height: 28px; background: none; border: 1px solid var(--rule-2); color: var(--paper);
   font-size: 15px; cursor: pointer; line-height: 1; }
-.close:hover { background: var(--velvet); border-color: var(--velvet); }
+.close:hover { background: var(--danger); border-color: var(--danger); }
 
 @media (max-width: 620px) {
   .wrap { padding: 0 20px 70px; }
@@ -320,6 +307,29 @@ button.ep[aria-busy="true"] { opacity: .6; }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+/* Noir type: sentence case for content; small caps-style labels stay for
+   section headings only. */
+h1 { font-weight: 500; letter-spacing: -.035em; }
+.row h2, .sheet h2 { font-weight: 500; letter-spacing: -.02em; }
+.row h2 { font-size: 21px; }
+.facts, .year, .ledger, select, .tag, .moods .pill, .seen, .toast,
+.sheet button.seen-toggle, .sheet button.remove, .sheet a.tmdb,
+.ep-note, .ep-code, .ep-pos, .ep-badge, .art .play .cue {
+  text-transform: none; letter-spacing: 0; }
+.facts { font-size: 12.5px; }
+.ledger { font-size: 13px; }
+.year { font-size: 13px; }
+.tag { font-size: 12px; border-radius: 999px; }
+.tag[aria-pressed="true"] { background: var(--accent); border-color: var(--accent);
+  color: #111; }
+.moods .pill { font-size: 11px; color: #ddd; background: var(--fill); border: 0;
+  padding: 4px 9px; }
+.facts .star { color: var(--paper); }
+.facts .unverified { color: var(--dim); }
+.seen { background: var(--paper); color: #111; }
+::selection { background: #444; color: #fff; }
+.close:hover { background: var(--fill); border-color: var(--rule-2); }
+.sheet button.remove:hover { color: var(--danger); border-bottom-color: var(--danger); }
 </style>
 </head>
 <body>
@@ -344,15 +354,12 @@ button.ep[aria-busy="true"] { opacity: .6; }
       <option value="size">Largest file</option>
       <option value="added">Recently added</option>
     </select>
-    <button class="tag" id="unwatched" aria-pressed="false">Unwatched</button>
-    <button class="tag" id="view" aria-pressed="false">Plates</button>
   </div>
 
   <div class="tagrow" id="kinds"></div>
   <div class="tagrow" id="genres"></div>
   <div class="tagrow" id="moods"></div>
 
-  <div class="count" id="count"></div>
   <div class="listing" id="listing"></div>
   <div class="empty" id="empty" hidden>Nothing here matches that.</div>
 
@@ -370,7 +377,7 @@ const DATA = __DATA__;
 const TOKEN = "__TOKEN__";
 const CAN_PLAY = __CANPLAY__;
 const $ = (id) => document.getElementById(id);
-const state = { q: "", sort: "title", unwatched: false, plates: false,
+const state = { q: "", sort: "title",
                 kind: null, genres: new Set(), moods: new Set() };
 let sheetKey = null;
 
@@ -429,7 +436,6 @@ function buildTags() {
 }
 
 function matches(d) {
-  if (state.unwatched && d.watched) return false;
   if (state.kind && d.kind !== state.kind) return false;
   for (const g of state.genres) if (!(d.genres || []).includes(g)) return false;
   for (const m of state.moods) if (!(d.moods || []).includes(m)) return false;
@@ -498,7 +504,7 @@ function row(d) {
 function render() {
   const shown = DATA.filter(matches).sort(SORTS[state.sort]);
   const listing = $("listing");
-  listing.className = state.plates ? "plates" : "listing";
+  listing.className = "listing";
   listing.textContent = "";
   shown.forEach((d, i) => {
     const el = row(d);
@@ -506,16 +512,12 @@ function render() {
     listing.append(el);
   });
   $("empty").hidden = shown.length > 0;
-  $("count").textContent = shown.length === DATA.length
-    ? `${DATA.length} titles` : `${shown.length} of ${DATA.length} titles`;
   document.querySelectorAll(".tag[data-group]").forEach(t => {
     const v = t.dataset.value;
     const on = t.dataset.group === "kind" ? state.kind === v
       : t.dataset.group === "genre" ? state.genres.has(v) : state.moods.has(v);
     t.setAttribute("aria-pressed", on ? "true" : "false");
   });
-  $("unwatched").setAttribute("aria-pressed", state.unwatched ? "true" : "false");
-  $("view").setAttribute("aria-pressed", state.plates ? "true" : "false");
 }
 
 function dd(term, value) { return value ? `<dt>${term}</dt><dd>${value}</dd>` : ""; }
@@ -785,8 +787,6 @@ function openSheet(d) {
 
 $("q").addEventListener("input", e => { state.q = e.target.value.trim(); render(); });
 $("sort").addEventListener("change", e => { state.sort = e.target.value; render(); });
-$("unwatched").addEventListener("click", () => { state.unwatched = !state.unwatched; render(); });
-$("view").addEventListener("click", () => { state.plates = !state.plates; render(); });
 $("sheet").querySelector(".close").onclick = () => $("sheet").close();
 $("sheet").addEventListener("click", e => { if (e.target.id === "sheet") $("sheet").close(); });
 document.addEventListener("keydown", e => {
