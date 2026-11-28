@@ -4,6 +4,8 @@ Turns a local folder of films and TV into a browsable web page and Markdown cata
 
 macOS or Linux, Python 3.9+, zero strict dependencies.
 
+![The library page](docs/library.png)
+
 ## Setup
 
 ```bash
@@ -64,6 +66,8 @@ Then `init`, `update` and `install` as above. The trash folder has to be on the 
 The server can't open VLC on my laptop, so the Mac mounts the media folder over SMB and runs its own copy of the page against the catalogue on that share. It only reads: deletes and watched ticks go to the server, which does the writing, and `update` refuses to run there. On the Mac, set `library_paths`, `catalog_path` and `trash_path` to the mounted folders, plus `remote_url` (the server's page, e.g. `http://server:8770`) and the same `api_token`. Then `movies` serves the page locally.
 
 Clicking a film plays it in VLC. A show lists its episodes instead, with the one you watched last marked and where VLC stopped, read from VLC's own history. VLC saves that when you quit it.
+
+![A show's episode list](docs/episodes.png)
 
 ## Development
 
