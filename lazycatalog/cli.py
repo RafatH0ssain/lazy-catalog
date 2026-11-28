@@ -308,6 +308,10 @@ def _enricher(cfg: Dict[str, Any], report, use_llm: bool = True):
 
 
 def _run(cfg: Dict[str, Any], args: argparse.Namespace, rebuild: bool) -> int:
+    if cfg.get("remote_url"):
+        _say("This machine reads the catalogue from {}; the server there builds it, so nothing is scanned here.".format(cfg["remote_url"]))
+        return 1
+
     report = (lambda m: None) if args.quiet else _say
     enrich = None if args.no_enrich else _enricher(cfg, report, use_llm=not args.no_llm)
 
