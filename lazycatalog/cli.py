@@ -249,21 +249,30 @@ def _enricher(cfg: Dict[str, Any], report, use_llm: bool = True):
         # Tech specs are handled by the local-facts pass, which refreshes them
         # on every run rather than only at first sight.
 
-        # 1. A name the regexes couldn't read gets one model opinion.
-        if entry.parsed.confidence == "low" and use_llm:
+        def _lookup(title: str, year: Optional[int]) -> Optional[Dict[str, Any]]:
+            try:
+                return client.lookup(title, year, record.get("kind", "film"))
+            except tmdb.TMDBError as exc:
+                report("  ! {}: {}".format(title, exc))
+                return None
+
+        # 1. Facts first: a folder can be low confidence only because it has no
+        # year, and the parser may already have read its name correctly.
+        found: Optional[Dict[str, Any]] = None
+        if client is not None:
+            found = _lookup(record["title"], record.get("year"))
+
+        # 2. Only a name TMDB couldn't read gets one model opinion.
+        if not found and entry.parsed.confidence == "low" and use_llm:
             guessed = llm.clean_name(host, model, entry.key)
-            if guessed:
+            if guessed and guessed[0].lower() != record["title"].lower():
                 record["title"], record["year"] = guessed
                 report("  named by model: {} -> {}".format(entry.key, guessed[0]))
+                if client is not None:
+                    found = _lookup(record["title"], record.get("year"))
 
-        # 2. Facts.
+        # 3. Apply whichever lookup found something.
         if client is not None:
-            try:
-                found = client.lookup(record["title"], record.get("year"),
-                                      record.get("kind", "film"))
-            except tmdb.TMDBError as exc:
-                report("  ! {}: {}".format(record["title"], exc))
-                found = None
             if found:
                 poster_url = found.pop("poster_url", None)
                 found_year = found.pop("year", None)
@@ -279,7 +288,7 @@ def _enricher(cfg: Dict[str, Any], report, use_llm: bool = True):
                 record.setdefault("issues", []).append("no TMDB match")
                 report("  ? no TMDB match for {}".format(record["title"]))
 
-        # 3. Critic scores, looked up by the IMDb id TMDB just gave us.
+        # 4. Critic scores, looked up by the IMDb id TMDB just gave us.
         if scorer is not None and record.get("imdb_id") and not record.get("ratings"):
             try:
                 found = scorer.ratings(record["imdb_id"])
@@ -289,7 +298,7 @@ def _enricher(cfg: Dict[str, Any], report, use_llm: bool = True):
                 if found:
                     record["ratings"] = found
 
-        # 4. Opinions last, and only when there's something to react to.
+        # 5. Opinions last, and only when there's something to react to.
         if use_llm and not record.get("moods"):
             record["moods"] = llm.mood_tags(
                 host, model, record["title"], record.get("year"),
