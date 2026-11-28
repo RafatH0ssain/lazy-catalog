@@ -130,24 +130,17 @@ option { background: var(--house-2); font-family: var(--body); text-transform: n
 .facts { font: 400 11.5px/1.8 var(--util); letter-spacing: .07em;
   text-transform: uppercase; color: var(--dim); margin-bottom: 10px; }
 .facts .fl { display: block; }
-.facts .nw, .moods .nw { white-space: nowrap; }
+.facts .nw { white-space: nowrap; }
 .facts .star { color: var(--lamp); }
 .facts .unverified { color: var(--velvet); }
 .facts .scores { color: var(--paper-2); }
 .synopsis { margin: 0 0 12px; max-width: 62ch; color: var(--paper-2);
   font-size: 15px; line-height: 1.65; }
-.moods { font: 400 11px/1.7 var(--util); letter-spacing: .14em; text-transform: uppercase;
-  color: var(--lamp); opacity: .82; margin-bottom: 13px; }
+.moods { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
+.moods .pill { font: 400 9.5px/1 var(--util); letter-spacing: .1em;
+  text-transform: uppercase; color: var(--lamp); padding: 4px 8px;
+  border: 1px solid rgba(224,163,60,.28); border-radius: 999px; white-space: nowrap; }
 
-/* The signature: runtime drawn to scale against the longest thing in the
-   library, so "what's short tonight" is answerable without reading a number. */
-.gauge { display: flex; align-items: center; gap: 11px; }
-.gauge .track { flex: 0 1 210px; height: 2px; background: var(--rule); position: relative; }
-.gauge .fill { position: absolute; inset: 0 auto 0 0; background: var(--velvet);
-  transform-origin: left; transform: scaleX(0); animation: draw .8s var(--ease) .15s forwards; }
-@keyframes draw { to { transform: scaleX(1); } }
-.gauge .len { font: 400 11px/1 var(--util); letter-spacing: .1em; color: var(--dim);
-  white-space: nowrap; }
 
 /* Columns when there's room: one programme entry per cell, synopsis clamped so
    a long plot doesn't leave its neighbours sitting in empty space. */
@@ -326,7 +319,6 @@ button.ep[aria-busy="true"] { opacity: .6; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
-  .gauge .fill { transform: scaleX(1); }
 }
 </style>
 </head>
@@ -395,7 +387,6 @@ function fmt(seconds) {
   return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
 }
 
-const LONGEST = Math.max(120, ...DATA.map(d => d.runtime || 0));
 
 function uniq(key) {
   const seen = new Map();
@@ -486,13 +477,6 @@ function factsHtml(d) {
 function row(d) {
   const b = document.createElement("button");
   b.className = "row";
-  // Films only: a series' runtime is one episode's, which would draw a
-  // ten-season show as the shortest thing in the library.
-  const gauge = (d.runtime && d.kind === "film" && !state.plates)
-    ? `<div class="gauge"><div class="track"><div class="fill"
-         style="width:${Math.round((d.runtime / LONGEST) * 100)}%"></div></div>
-       <span class="len">${esc(d.runtimeLabel)}</span></div>`
-    : "";
   b.innerHTML = `${plate(d)}
     <div class="aside-wrap">
       <div class="head">
@@ -504,8 +488,7 @@ function row(d) {
       <div class="aside">
         ${d.overview ? `<p class="synopsis">${esc(d.overview)}</p>` : ""}
         <div class="foot">
-          ${(d.moods || []).length ? `<div class="moods">${d.moods.map(m => `<span class="nw">${esc(m)}</span>`).join(" · ")}</div>` : ""}
-          ${gauge}
+          ${(d.moods || []).length ? `<div class="moods">${d.moods.map(m => `<span class="pill">${esc(m)}</span>`).join("")}</div>` : ""}
         </div>
       </div>
     </div>`;
