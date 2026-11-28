@@ -18,10 +18,12 @@ source ~/.zshrc
 
 lazy-catalog init    # Prompts for library path & free TMDB key
 lazy-catalog update  # Builds the initial catalogue
-lazy-catalog install # Runs in background to watch for folder changes
+lazy-catalog install # Writes systemd user units: refresh on change + every 30 min, plus the page server
 ```
 
-*Optional but recommended:* `brew install ffmpeg` (tech specs), [Ollama](https://ollama.com) (recommendations), `uv tool install subliminal` (subtitles). An [OMDb key](https://www.omdbapi.com/apikey.aspx) adds Rotten Tomatoes, Metacritic and IMDb scores. Replace either key later with `lazy-catalog key tmdb|omdb`.
+`install` needs `sudo loginctl enable-linger $USER` once so the units run without a login session. Logs: `journalctl --user -u lazy-catalog-update -u lazy-catalog-serve`.
+
+*Optional but recommended:* ffmpeg (tech specs: `sudo apt install ffmpeg` or `brew install ffmpeg`), [Ollama](https://ollama.com) (recommendations), `uv tool install subliminal` (subtitles). An [OMDb key](https://www.omdbapi.com/apikey.aspx) adds Rotten Tomatoes, Metacritic and IMDb scores. Replace either key later with `lazy-catalog key tmdb|omdb`.
 
 ## Usage
 

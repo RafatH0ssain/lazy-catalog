@@ -1,8 +1,10 @@
 import os
+import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from unittest.mock import patch
 
 from lazycatalog import cache, install, nfo, subs
 
@@ -119,32 +121,62 @@ class SubsTest(unittest.TestCase):
         self.assertEqual(subs.candidates([have, need]), [need])
 
 
-class LaunchAgentTest(unittest.TestCase):
-    def test_plist_watches_the_library_and_keeps_a_backstop_interval(self):
-        payload = install.build_plist(
-            Path("/Users/x/TV"), Path("/Users/x/Projects/lazy-catalog"),
-            Path("/Users/x/TV/.lazy"), Path("/Users/x/.config/lazy-catalog/config.json"),
-            "/usr/bin/python3")
-        self.assertEqual(payload["WatchPaths"], ["/Users/x/TV"])
-        self.assertEqual(payload["StartInterval"], 1800)
-        self.assertFalse(payload["RunAtLoad"])
+class SystemdUnitTest(unittest.TestCase):
+    def setUp(self):
+        self.roots = [Path("/srv/media/movies"), Path("/srv/media/tv")]
+        self.units = install.build_units(
+            self.roots, Path("/repo"), Path("/cfg.json"), "/venv/bin/python")
 
-    def test_plist_carries_a_path_that_can_find_homebrew_tools(self):
-        payload = install.build_plist(
-            Path("/tv"), Path("/repo"), Path("/state"), Path("/cfg.json"), "python3")
-        self.assertIn("/opt/homebrew/bin", payload["EnvironmentVariables"]["PATH"])
+    def test_build_units_returns_exactly_the_four_files(self):
+        self.assertEqual(set(self.units), {
+            "lazy-catalog-update.service",
+            "lazy-catalog-update.path",
+            "lazy-catalog-update.timer",
+            "lazy-catalog-serve.service",
+        })
 
-    def test_plist_points_at_the_config_it_was_installed_with(self):
-        payload = install.build_plist(
-            Path("/tv"), Path("/repo"), Path("/state"), Path("/cfg.json"), "python3")
-        self.assertEqual(
-            payload["EnvironmentVariables"]["LAZY_CATALOG_CONFIG"], "/cfg.json")
+    def test_path_unit_watches_each_root_and_points_at_the_update_service(self):
+        text = self.units["lazy-catalog-update.path"]
+        self.assertIn("PathChanged=/srv/media/movies", text)
+        self.assertIn("PathChanged=/srv/media/tv", text)
+        self.assertIn("Unit=lazy-catalog-update.service", text)
 
-    def test_the_job_runs_quietly_and_logs_to_the_state_dir(self):
-        payload = install.build_plist(
-            Path("/tv"), Path("/repo"), Path("/state"), Path("/cfg.json"), "python3")
-        self.assertIn("--quiet", payload["ProgramArguments"])
-        self.assertEqual(payload["StandardOutPath"], "/state/run.log")
+    def test_update_service_runs_quietly_with_the_installed_config(self):
+        text = self.units["lazy-catalog-update.service"]
+        self.assertIn("ExecStart=/venv/bin/python -m lazycatalog update --quiet", text)
+        self.assertIn("Environment=LAZY_CATALOG_CONFIG=/cfg.json", text)
+
+    def test_timer_uses_the_thirty_minute_backstop(self):
+        self.assertIn("OnUnitActiveSec=30min",
+                      self.units["lazy-catalog-update.timer"])
+
+    def test_serve_service_starts_without_a_browser_and_restarts(self):
+        text = self.units["lazy-catalog-serve.service"]
+        self.assertIn("--no-open", text)
+        self.assertIn("Restart=on-failure", text)
+
+    def test_install_writes_the_units_and_uninstall_removes_them(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict(os.environ, {"XDG_CONFIG_HOME": tmp}), \
+                    patch("lazycatalog.install._systemctl",
+                          return_value=(0, "")) as systemctl:
+                ok, detail = install.install(
+                    self.roots, Path("/repo"), Path("/cfg.json"))
+                self.assertTrue(ok)
+                self.assertEqual(detail, str(install.unit_dir()))
+                expected = install.build_units(
+                    self.roots, Path("/repo"), Path("/cfg.json"), sys.executable)
+                for name, text in expected.items():
+                    self.assertEqual((install.unit_dir() / name).read_text(), text)
+                self.assertEqual([call.args[0] for call in systemctl.call_args_list],
+                                 [["daemon-reload"],
+                                  ["enable", "--now", *install.UNITS]])
+
+                ok, detail = install.uninstall()
+                self.assertTrue(ok)
+                self.assertIn("removed 4 unit file(s) from", detail)
+                for name in expected:
+                    self.assertFalse((install.unit_dir() / name).exists())
 
 
 if __name__ == "__main__":

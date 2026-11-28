@@ -612,21 +612,22 @@ def cmd_install(args: argparse.Namespace) -> int:
     from . import install as installer
 
     cfg = config.load()
-    library = config.library_roots(cfg)[0]
-    if not library.is_dir():
-        _say("Library folder {} doesn't exist yet.".format(library))
-        return 1
+    roots = config.library_roots(cfg)
+    for root in roots:
+        if not root.is_dir():
+            _say("Library folder {} doesn't exist yet.".format(root))
+            return 1
 
-    ok, detail = installer.install(
-        library, Path(__file__).resolve().parent.parent,
-        config.state_dir(cfg), config.config_path())
+    repo = Path(__file__).resolve().parent.parent
+    ok, detail = installer.install(roots, repo, config.config_path())
     if not ok:
         _say(detail)
         return 1
-    _say("Watching {} — {}".format(library, installer.status()))
-    _say("Agent: {}".format(detail))
-    _say("It runs on any change to the folder, plus every 30 minutes as a backstop.")
-    _say("Log: {}".format(config.state_dir(cfg) / "run.log"))
+    _say("Watching {}".format(", ".join(str(root) for root in roots)))
+    _say("Units: {}".format(detail))
+    _say("It runs when a title is added or removed, plus every 30 minutes as a backstop.")
+    _say("Logs: journalctl --user -u lazy-catalog-update -u lazy-catalog-serve")
+    _say(installer.status())
     return 0
 
 
@@ -858,7 +859,8 @@ def build_parser() -> argparse.ArgumentParser:
     remover.add_argument("--force", action="store_true",
                          help="skip the confirmation")
 
-    subparsers.add_parser("install", help="watch the library automatically (launchd)")
+    subparsers.add_parser(
+        "install", help="watch the library and serve the page (systemd user units)")
     subparsers.add_parser("uninstall", help="stop watching the library")
 
     sub_cmd = subparsers.add_parser("subs", help="download missing subtitles")

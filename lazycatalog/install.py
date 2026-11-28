@@ -1,93 +1,156 @@
-"""Generate and load the launchd agent that keeps the catalogue current.
+"""Generate and manage the systemd user units that keep the catalogue current.
 
-WatchPaths fires within seconds of a folder appearing or disappearing, which
-covers the common case. StartInterval is the safety net: it catches downloads
-that were still being written when the watch fired, and any change missed while
-the machine was asleep.
+PathChanged fires when a title folder appears in or disappears from a root. It
+does not see changes deeper down, such as a new episode inside a show; the timer
+is the backstop for those and for downloads still being written when the path
+fired.
 
-The plist is generated rather than shipped, so nothing in the repo contains a
-username or a path specific to one machine.
+User units need lingering (``loginctl enable-linger``) to run without a login
+session. Host and port for the page come from the config (``serve_host``,
+``serve_port``), not from the unit.
 """
 
 from __future__ import annotations
 
 import os
-import plistlib
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Dict, List, Tuple
 
-LABEL = "com.lazycatalog.watch"
-INTERVAL = 1800  # 30 minutes
+PREFIX = "lazy-catalog"
+INTERVAL_MINUTES = 30
+
+UPDATE_SERVICE = "{}-update.service".format(PREFIX)
+UPDATE_PATH = "{}-update.path".format(PREFIX)
+UPDATE_TIMER = "{}-update.timer".format(PREFIX)
+SERVE_SERVICE = "{}-serve.service".format(PREFIX)
+
+UNITS = (UPDATE_PATH, UPDATE_TIMER, SERVE_SERVICE)
+FILES = (UPDATE_SERVICE,) + UNITS
 
 
-def plist_path() -> Path:
-    return Path.home() / "Library" / "LaunchAgents" / "{}.plist".format(LABEL)
+def unit_dir() -> Path:
+    base = os.environ.get("XDG_CONFIG_HOME") or "~/.config"
+    return Path(base).expanduser() / "systemd" / "user"
 
 
-def build_plist(library: Path, repo: Path, state: Path,
-                config_path: Path, python: str) -> Dict[str, Any]:
-    env = {
-        # launchd jobs get a minimal PATH, so ffprobe and subliminal would be
-        # invisible without this.
-        "PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
-        "LAZY_CATALOG_CONFIG": str(config_path),
-    }
+def _render(*lines: str) -> str:
+    return "\n".join(lines) + "\n"
+
+
+def build_units(roots: List[Path], repo: Path, config_path: Path,
+                python: str) -> Dict[str, str]:
+    update = _render(
+        "[Unit]",
+        "Description={}: refresh the catalogue".format(PREFIX),
+        "",
+        "[Service]",
+        "Type=oneshot",
+        "WorkingDirectory={}".format(repo),
+        "Environment=LAZY_CATALOG_CONFIG={}".format(config_path),
+        "Environment=PATH=/usr/local/bin:/usr/bin:/bin",
+        "ExecStart={} -m lazycatalog update --quiet".format(python),
+        "Nice=10",
+        "IOSchedulingClass=idle",
+    )
+
+    path_lines = [
+        "[Unit]",
+        "Description={}: watch the library folders".format(PREFIX),
+        "",
+        "[Path]",
+    ]
+    path_lines.extend("PathChanged={}".format(root) for root in roots)
+    path_lines.extend([
+        "Unit={}".format(UPDATE_SERVICE),
+        "",
+        "[Install]",
+        "WantedBy=default.target",
+    ])
+
+    timer = _render(
+        "[Unit]",
+        "Description={}: backstop refresh every {} minutes".format(
+            PREFIX, INTERVAL_MINUTES),
+        "",
+        "[Timer]",
+        "OnBootSec=5min",
+        "OnUnitActiveSec={}min".format(INTERVAL_MINUTES),
+        "Unit={}".format(UPDATE_SERVICE),
+        "",
+        "[Install]",
+        "WantedBy=timers.target",
+    )
+
+    serve = _render(
+        "[Unit]",
+        "Description={}: library page".format(PREFIX),
+        "After=network-online.target",
+        "",
+        "[Service]",
+        "WorkingDirectory={}".format(repo),
+        "Environment=LAZY_CATALOG_CONFIG={}".format(config_path),
+        "ExecStart={} -m lazycatalog serve --no-open".format(python),
+        "Restart=on-failure",
+        "RestartSec=5",
+        "",
+        "[Install]",
+        "WantedBy=default.target",
+    )
+
     return {
-        "Label": LABEL,
-        "ProgramArguments": [python, "-m", "lazycatalog", "update", "--quiet"],
-        "WorkingDirectory": str(repo),
-        "EnvironmentVariables": env,
-        "WatchPaths": [str(library)],
-        "StartInterval": INTERVAL,
-        "RunAtLoad": False,
-        "ProcessType": "Background",
-        "LowPriorityIO": True,
-        "Nice": 5,
-        "StandardOutPath": str(state / "run.log"),
-        "StandardErrorPath": str(state / "run.log"),
+        UPDATE_SERVICE: update,
+        UPDATE_PATH: _render(*path_lines),
+        UPDATE_TIMER: timer,
+        SERVE_SERVICE: serve,
     }
 
 
-def _launchctl(args: List[str]) -> Tuple[int, str]:
+def _systemctl(args: List[str]) -> Tuple[int, str]:
     try:
-        done = subprocess.run(["launchctl"] + args, stdout=subprocess.PIPE,
+        done = subprocess.run(["systemctl", "--user"] + args,
+                              stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, timeout=30)
     except (OSError, subprocess.SubprocessError) as exc:
         return 1, str(exc)
     return done.returncode, done.stdout.decode("utf-8", "replace").strip()
 
 
-def install(library: Path, repo: Path, state: Path, config_path: Path) -> Tuple[bool, str]:
-    path = plist_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    state.mkdir(parents=True, exist_ok=True)
+def install(roots: List[Path], repo: Path, config_path: Path) -> Tuple[bool, str]:
+    directory = unit_dir()
+    directory.mkdir(parents=True, exist_ok=True)
 
-    payload = build_plist(library, repo, state, config_path, sys.executable)
-    with path.open("wb") as fh:
-        plistlib.dump(payload, fh)
+    for name, text in build_units(roots, repo, config_path,
+                                  sys.executable).items():
+        (directory / name).write_text(text, encoding="utf-8")
 
-    target = "gui/{}".format(os.getuid())
-    _launchctl(["bootout", "{}/{}".format(target, LABEL)])   # ignore "not loaded"
-    code, output = _launchctl(["bootstrap", target, str(path)])
+    _systemctl(["daemon-reload"])
+    code, output = _systemctl(["enable", "--now"] + list(UNITS))
     if code != 0:
-        return False, "launchctl bootstrap failed: {}".format(output or code)
-    return True, str(path)
+        return False, "systemctl enable failed: {}".format(output)
+    return True, str(directory)
 
 
 def uninstall() -> Tuple[bool, str]:
-    target = "gui/{}/{}".format(os.getuid(), LABEL)
-    _launchctl(["bootout", target])
-    path = plist_path()
-    if path.is_file():
-        path.unlink()
-        return True, str(path)
+    _systemctl(["disable", "--now"] + list(UNITS))
+    directory = unit_dir()
+    removed = 0
+    for name in FILES:
+        path = directory / name
+        if path.is_file():
+            path.unlink()
+            removed += 1
+    _systemctl(["daemon-reload"])
+    if removed:
+        return True, "removed {} unit file(s) from {}".format(removed, directory)
     return True, "nothing installed"
 
 
 def status() -> str:
-    code, output = _launchctl(["list", LABEL])
-    if code != 0:
-        return "not loaded"
-    return "loaded" + (" — {}".format(output.splitlines()[0]) if output else "")
+    parts = []
+    for unit in UNITS:
+        _code, output = _systemctl(["is-active", unit])
+        state = output.splitlines()[0] if output else "unknown"
+        parts.append("{} {}".format(unit, state))
+    return "; ".join(parts)
