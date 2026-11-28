@@ -33,7 +33,7 @@ body {
     radial-gradient(80% 50% at 100% 0%, rgba(224,163,60,.07), transparent 60%);
   background-attachment: fixed;
 }
-.wrap { max-width: 1000px; margin: 0 auto; padding: 0 28px 96px; }
+.wrap { max-width: 1440px; margin: 0 auto; padding: 0 28px 96px; }
 ::selection { background: var(--velvet); color: var(--paper); }
 
 /* ---- masthead ---- */
@@ -146,9 +146,22 @@ option { background: var(--house-2); font-family: var(--body); text-transform: n
 @keyframes draw { to { transform: scaleX(1); } }
 .gauge .len { font: 400 11px/1 var(--util); letter-spacing: .1em; color: var(--dim); }
 
+/* Columns when there's room: one programme entry per cell, synopsis clamped so
+   a long plot doesn't leave its neighbours sitting in empty space. */
+@media (min-width: 900px) {
+  .listing { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 36px; }
+  .listing .row { padding: 24px 12px; align-content: start; }
+  .listing .synopsis { display: -webkit-box; -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4; overflow: hidden; }
+}
+@media (min-width: 1320px) {
+  .listing { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
 /* ---- plates view ---- */
 .plates { display: grid; gap: 30px 20px; padding-top: 8px;
-  grid-template-columns: repeat(auto-fill, minmax(146px, 1fr)); }
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
 .plates .row { display: block; grid-template-columns: none; padding: 0;
   border: 0; background: none; }
 .plates .row:hover { background: none; }
