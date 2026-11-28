@@ -129,12 +129,14 @@ option { background: var(--house-2); font-family: var(--body); text-transform: n
   color: var(--house); background: var(--paper-2); padding: 4px 7px; }
 .facts { font: 400 11.5px/1.8 var(--util); letter-spacing: .07em;
   text-transform: uppercase; color: var(--dim); margin-bottom: 10px; }
+.facts .fl { display: block; }
+.facts .nw, .moods .nw { white-space: nowrap; }
 .facts .star { color: var(--lamp); }
 .facts .unverified { color: var(--velvet); }
 .facts .scores { color: var(--paper-2); }
 .synopsis { margin: 0 0 12px; max-width: 62ch; color: var(--paper-2);
   font-size: 15px; line-height: 1.65; }
-.moods { font: 400 11px/1 var(--util); letter-spacing: .14em; text-transform: uppercase;
+.moods { font: 400 11px/1.7 var(--util); letter-spacing: .14em; text-transform: uppercase;
   color: var(--lamp); opacity: .82; margin-bottom: 13px; }
 
 /* The signature: runtime drawn to scale against the longest thing in the
@@ -144,14 +146,21 @@ option { background: var(--house-2); font-family: var(--body); text-transform: n
 .gauge .fill { position: absolute; inset: 0 auto 0 0; background: var(--velvet);
   transform-origin: left; transform: scaleX(0); animation: draw .8s var(--ease) .15s forwards; }
 @keyframes draw { to { transform: scaleX(1); } }
-.gauge .len { font: 400 11px/1 var(--util); letter-spacing: .1em; color: var(--dim); }
+.gauge .len { font: 400 11px/1 var(--util); letter-spacing: .1em; color: var(--dim);
+  white-space: nowrap; }
 
 /* Columns when there's room: one programme entry per cell, synopsis clamped so
    a long plot doesn't leave its neighbours sitting in empty space. */
 @media (min-width: 900px) {
   .listing { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
     column-gap: 36px; }
-  .listing .row { padding: 24px 12px; align-content: start; }
+  .listing .row { padding: 24px 12px; grid-template-columns: 100px 1fr; }
+  .listing .plate { align-self: start; }
+  /* Cards in a grid row share a height; moods and the runtime bar sit at the
+     bottom so they line up across a row whatever the synopsis length. */
+  .listing .aside-wrap, .listing .aside { display: flex; flex-direction: column; }
+  .listing .aside { flex: 1 1 auto; }
+  .listing .foot { margin-top: auto; }
   .listing .synopsis { display: -webkit-box; -webkit-box-orient: vertical;
     -webkit-line-clamp: 4; overflow: hidden; }
 }
@@ -168,6 +177,7 @@ option { background: var(--house-2); font-family: var(--body); text-transform: n
 .plates .aside { display: none; }
 .plates h2 { font-size: 16px; margin-top: 11px; }
 .plates .facts { margin: 3px 0 0; font-size: 10.5px; }
+.plates .facts .nw { white-space: normal; }
 
 .empty { padding: 70px 0; color: var(--dim); font-style: italic; }
 footer { margin-top: 64px; padding-top: 20px; border-top: 1px solid var(--rule);
@@ -457,13 +467,20 @@ function plate(d) {
 
 function factsHtml(d) {
   const mark = d.verified ? "" : '<span class="unverified">~</span>';
-  const bits = [];
-  if ((d.genres || []).length) bits.push(mark + esc(d.genres.slice(0, 3).join(" / ")));
-  if (d.kind === "series") { if (d.seasonLine) bits.push(esc(d.seasonLine)); }
-  else if (d.runtimeLabel) bits.push(esc(d.runtimeLabel));
-  if (d.rating) bits.push(`<span class="star">${mark}★ ${d.rating.toFixed(1)}</span>`);
-  if (d.scores) bits.push(`<span class="scores">${esc(d.scores)}</span>`);
-  return bits.join(" &nbsp;·&nbsp; ");
+  // Two lines, what it is and how it rated, and no piece is split across a
+  // wrap: "★ 6.6" on one line and "MC 49" on the next reads as two facts.
+  // Genres may wrap (a long TMDB genre list is wider than a phone column).
+  const nw = s => `<span class="nw">${s}</span>`;
+  const what = [], rated = [];
+  if ((d.genres || []).length) what.push(mark + esc(d.genres.slice(0, 3).join(" / ")));
+  if (d.kind === "series") { if (d.seasonLine) what.push(nw(esc(d.seasonLine))); }
+  else if (d.runtimeLabel) what.push(nw(esc(d.runtimeLabel)));
+  if (d.rating) rated.push(nw(`<span class="star">${mark}★ ${d.rating.toFixed(1)}</span>`));
+  if (d.scores) rated.push(nw(`<span class="scores">${esc(d.scores)}</span>`));
+  const line = bits => bits.length
+    ? `<span class="fl">${bits.join(" &nbsp;·&nbsp; ")}</span>`
+    : "";
+  return line(what) + line(rated);
 }
 
 function row(d) {
@@ -486,8 +503,10 @@ function row(d) {
       <div class="facts">${factsHtml(d)}</div>
       <div class="aside">
         ${d.overview ? `<p class="synopsis">${esc(d.overview)}</p>` : ""}
-        ${(d.moods || []).length ? `<div class="moods">${esc(d.moods.join(" · "))}</div>` : ""}
-        ${gauge}
+        <div class="foot">
+          ${(d.moods || []).length ? `<div class="moods">${d.moods.map(m => `<span class="nw">${esc(m)}</span>`).join(" · ")}</div>` : ""}
+          ${gauge}
+        </div>
       </div>
     </div>`;
   b.onclick = () => openSheet(d);
