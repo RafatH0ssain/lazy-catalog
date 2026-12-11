@@ -1,0 +1,2 @@
+systemd/* usr/lib/systemd/system/
+debian/config.json etc/lazy-catalog/

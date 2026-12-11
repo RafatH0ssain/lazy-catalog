@@ -1,0 +1,10 @@
+[Unit]
+Description=Periodically update the lazy-catalog catalogue
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=30min
+Unit=lazy-catalog-update.service
+
+[Install]
+WantedBy=timers.target

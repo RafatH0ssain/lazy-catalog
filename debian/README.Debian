@@ -1,0 +1,13 @@
+lazy-catalog for Debian
+=======================
+
+After installing the package:
+
+1. Edit /etc/lazy-catalog/config.json.
+2. Enable the services:
+
+   systemctl enable --now lazy-catalog-update.timer lazy-catalog-serve.service
+
+3. Install the configured library roots into the path unit:
+
+   sudo lazy-catalog install --system
