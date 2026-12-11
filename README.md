@@ -14,3 +14,9 @@ python3 -m lazycatalog init && python3 -m lazycatalog update && python3 -m lazyc
 Python 3.9+, no dependencies, a free TMDB key. ffmpeg, Ollama and an OMDb key are optional.
 `python3 -m lazycatalog --help` lists everything else, and `python3 -m unittest discover tests/`
 runs the tests.
+
+## Debian/Ubuntu
+
+I also package it as a `.deb` that runs as a system service. `dpkg-buildpackage -us -uc -b`
+builds it; setup order is in [debian/README.Debian](debian/README.Debian), and moving tuf over
+is in [docs/debian-migration.md](docs/debian-migration.md).
