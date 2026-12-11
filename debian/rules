@@ -1,5 +1,9 @@
 #!/usr/bin/make -f
 
+# pybuild points http_proxy at a dead port during tests and exempts only
+# "localhost"; the serve tests talk to 127.0.0.1, so exempt that too.
+export no_proxy = localhost,127.0.0.1
+
 export PYBUILD_BEFORE_TEST=cp -r {dir}/tests {build_dir}
 export PYBUILD_AFTER_TEST=rm -rf {build_dir}/tests
 
