@@ -64,7 +64,7 @@ Expect `Linger=no`. Skip both linger commands if something else depends on it.
 sudo apt install ./lazy-catalog_0.1.0_all.deb
 ```
 
-Nothing starts: the package is installed with `--no-start` because there is no
+Nothing starts: the units are installed disabled (`--no-enable`) because there is no
 library configured yet.
 
 Check the service user exists with no shell:
