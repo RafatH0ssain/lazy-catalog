@@ -1,0 +1,14 @@
+[Unit]
+Description=Serve the lazy-catalog web page
+After=network-online.target
+
+[Service]
+User=lazy-catalog
+Group=lazy-catalog
+Environment=LAZY_CATALOG_CONFIG=/etc/lazy-catalog/config.json
+ExecStart=/usr/bin/lazy-catalog serve --no-open
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
