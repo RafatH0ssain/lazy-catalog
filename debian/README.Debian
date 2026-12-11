@@ -1,0 +1,55 @@
+lazy-catalog for Debian
+=======================
+
+The package runs lazy-catalog as a system service under its own user,
+lazy-catalog. Nothing runs until you configure and enable it.
+
+  Config     /etc/lazy-catalog/config.json  (root:lazy-catalog 0640, a conffile)
+  State      /var/lib/lazy-catalog          (catalogue, cache, posters)
+  Units      lazy-catalog-update.{service,timer,path}, lazy-catalog-serve.service
+  Logs       journalctl -u lazy-catalog-update -u lazy-catalog-serve
+
+Setup
+-----
+
+1. Edit /etc/lazy-catalog/config.json: library_paths, the API keys, and
+   serve_host if other machines should reach the page.
+
+   Set trash_path to a folder on the same filesystem as the library. A delete
+   is a rename, and lazy-catalog refuses to move a title across filesystems,
+   so the default (/var/lib/lazy-catalog/.trash) only works when /var/lib and
+   the library share a disk.
+
+2. Give the lazy-catalog user write access to the library and the trash, for
+   example with a default ACL:
+
+   sudo setfacl -R -m u:lazy-catalog:rwX -m d:u:lazy-catalog:rwX <library> <trash>
+
+3. Enable the services:
+
+   sudo systemctl enable --now lazy-catalog-update.timer lazy-catalog-serve.service
+
+4. Watch the library roots so new titles show up within seconds:
+
+   sudo lazy-catalog install --system
+
+   Run it again whenever library_paths changes; `sudo lazy-catalog uninstall
+   --system` stops watching. The timer refreshes every 30 minutes regardless.
+
+Remove and purge
+----------------
+
+apt remove stops the services and keeps the config. apt purge also deletes
+the config, /var/lib/lazy-catalog and the path-unit drop-in. The lazy-catalog
+user is kept on purge, as Debian does for system users, so a reused UID never
+inherits files it owned.
+
+Building
+--------
+
+  dpkg-buildpackage -us -uc -b                # runs the test suite too
+  lintian --fail-on error,warning ../lazy-catalog_*_all.deb
+  sudo scripts/deb-smoke-test ../lazy-catalog_*_all.deb   # throwaway machine only
+
+The smoke test installs, runs, reinstalls, removes and purges the package and
+changes /etc and /var/lib, so run it in a VM or CI, never on a real server.

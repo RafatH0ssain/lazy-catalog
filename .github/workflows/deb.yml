@@ -1,0 +1,70 @@
+name: Debian package
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      # git/ca-certificates let checkout run inside the bare image; dpkg-dev
+      # provides dpkg-buildpackage. The rest are the package's build deps.
+      - name: Install build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            git ca-certificates dpkg-dev build-essential devscripts debhelper \
+            dh-python python3-all python3-setuptools pybuild-plugin-pyproject help2man \
+            lintian ffmpeg
+      - uses: actions/checkout@v4
+      - name: Build the .deb
+        # dpkg-buildpackage writes the .deb to the parent dir (..), outside
+        # the workspace, so copy it back before uploading.
+        run: |
+          dpkg-buildpackage -us -uc -b
+          cp ../lazy-catalog_*.deb .
+      - name: Lint
+        run: lintian --fail-on error,warning ../lazy-catalog_*.deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb
+          path: lazy-catalog_*.deb
+
+  smoke:
+    needs: build
+    # ubuntu-24.04 is a VM with real systemd (a container's isn't). The
+    # built package is Architecture: all, so it installs here. If apt ever
+    # rejects it for dependency versions, move this job to ubuntu-26.04 if
+    # GitHub offers it, or build a second .deb natively on this runner.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: deb
+      - name: Smoke test
+        run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive scripts/deb-smoke-test ./lazy-catalog_*.deb
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, smoke]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: deb
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release create "$GITHUB_REF_NAME" lazy-catalog_*.deb --generate-notes

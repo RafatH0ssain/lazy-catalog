@@ -20,6 +20,10 @@ lazy-catalog = "lazycatalog.cli:main"
 [tool.setuptools.packages.find]
 include = ["lazycatalog*"]
 
+# Not a .py file, so setuptools leaves it out of a wheel unless declared.
+[tool.setuptools.package-data]
+lazycatalog = ["templates/*"]
+
 [tool.ruff]
 line-length = 100
 target-version = "py39"

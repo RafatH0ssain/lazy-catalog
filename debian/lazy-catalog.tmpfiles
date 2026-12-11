@@ -1,0 +1,2 @@
+d /var/lib/lazy-catalog 0750 lazy-catalog lazy-catalog -
+z /etc/lazy-catalog/config.json 0640 root lazy-catalog -

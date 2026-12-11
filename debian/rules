@@ -1,0 +1,34 @@
+#!/usr/bin/make -f
+
+include /usr/share/dpkg/pkg-info.mk
+
+# pybuild points http_proxy at a dead port during tests and exempts only
+# "localhost"; the serve tests talk to 127.0.0.1, so exempt that too.
+export no_proxy = localhost,127.0.0.1
+
+export PYBUILD_BEFORE_TEST=cp -r {dir}/tests {build_dir}
+export PYBUILD_AFTER_TEST=rm -rf {build_dir}/tests
+
+%:
+	dh $@ --with python3 --buildsystem=pybuild
+
+# Compat 13's sequence doesn't include dh_installsysusers (compat 14 does).
+# The user must exist before tmpfiles chowns anything to it, so run it first.
+execute_before_dh_installtmpfiles:
+	dh_installsysusers
+
+# --no-enable: a fresh install has no library configured, so nothing should
+# run until the admin enables it. No --no-start: deb-systemd-invoke only
+# starts enabled units, so this still starts nothing on first install, but
+# restarts what was running after an upgrade (--no-start would leave it down).
+override_dh_installsystemd:
+	dh_installsystemd --no-enable
+
+# lintian wants a man page; generate it from --help so it can't go stale.
+# Runs the entry point just installed into the package tree, importing the
+# module from the source tree (dh_python3 hasn't moved it into place yet).
+execute_after_dh_auto_install:
+	PYTHONPATH=$(CURDIR) \
+	help2man --no-info --no-discard-stderr --version-string=$(DEB_VERSION) \
+	  --name="catalogue a local film and TV library" \
+	  --output=debian/lazy-catalog.1 debian/lazy-catalog/usr/bin/lazy-catalog

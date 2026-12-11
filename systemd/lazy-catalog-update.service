@@ -1,0 +1,11 @@
+[Unit]
+Description=Update the lazy-catalog catalogue
+
+[Service]
+Type=oneshot
+User=lazy-catalog
+Group=lazy-catalog
+Environment=LAZY_CATALOG_CONFIG=/etc/lazy-catalog/config.json
+ExecStart=/usr/bin/lazy-catalog update --quiet
+Nice=10
+IOSchedulingClass=idle

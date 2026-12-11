@@ -1,0 +1,234 @@
+#!/usr/bin/env bash
+# Install, run, remove and purge the built .deb on a throwaway Linux VM.
+# Needs root and a running systemd; it changes /etc and /var/lib.
+set -euo pipefail
+set -E  # let the ERR trap fire inside the check functions too
+
+if [[ $# -ne 1 ]]; then
+    echo "usage: $0 <path-to.deb>" >&2
+    exit 2
+fi
+if [[ ! -f "$1" ]]; then
+    echo "no such file: $1" >&2
+    exit 2
+fi
+if [[ $EUID -ne 0 ]]; then
+    echo "run this as root: it installs a package and writes to /etc" >&2
+    exit 2
+fi
+
+# apt must get an absolute path so it treats the argument as a file, not a name.
+DEB=$(readlink -f "$1")
+FIXTURE=/srv/lc-fixture
+CONFIG=/etc/lazy-catalog/config.json
+STATE=/var/lib/lazy-catalog
+DROPIN_DIR=/etc/systemd/system/lazy-catalog-update.path.d
+PORT=8770
+export DEBIAN_FRONTEND=noninteractive
+
+CURRENT_CHECK="setup"
+
+on_error() {
+    local status=$?
+    trap - ERR
+    echo "not ok - ${CURRENT_CHECK}" >&2
+    echo "---- journalctl -u 'lazy-catalog*' (last 50) ----" >&2
+    journalctl -u 'lazy-catalog*' --no-pager -n 50 >&2 || true
+    exit "$status"
+}
+trap on_error ERR
+
+ok() {
+    echo "ok - $1"
+}
+
+die() {
+    echo "check failed: ${CURRENT_CHECK}: $*" >&2
+    return 1
+}
+
+run_check() {
+    CURRENT_CHECK="$1"
+    shift
+    "$@"
+}
+
+# Poll a predicate until it succeeds, or fail with the message after timeout.
+wait_for() {
+    local timeout=$1
+    local message=$2
+    shift 2
+    local deadline=$((SECONDS + timeout))
+    while (( SECONDS < deadline )); do
+        if "$@"; then
+            return 0
+        fi
+        sleep 1
+    done
+    die "$message"
+}
+
+contents_mentions() {
+    grep -q -- "$1" "$STATE/CONTENTS.md" 2>/dev/null
+}
+
+page_served() {
+    curl -fsS --max-time 2 "http://127.0.0.1:${PORT}/" | grep -qi '<html'
+}
+
+service_active() {
+    systemctl is-active --quiet "$1"
+}
+
+service_inactive() {
+    ! systemctl is-active --quiet "$1"
+}
+
+set_library_root() {
+    python3 -c '
+import json, sys
+path, root = sys.argv[1], sys.argv[2]
+with open(path, encoding="utf-8") as fh:
+    cfg = json.load(fh)
+cfg["library_paths"] = [root]
+with open(path, "w", encoding="utf-8") as fh:
+    json.dump(cfg, fh, indent=2, sort_keys=True)
+    fh.write("\n")
+' "$CONFIG" "$1"
+}
+
+check_install() {
+    apt-get install -y "$DEB" >/dev/null
+    ok "install package"
+}
+
+check_user() {
+    local line uid shell
+    line=$(getent passwd lazy-catalog)
+    IFS=: read -r _ _ uid _ _ _ shell <<< "$line"
+    if (( uid >= 1000 )); then
+        die "uid ${uid} is not a system uid"
+    fi
+    if [[ "$shell" != "/usr/sbin/nologin" ]]; then
+        die "shell is ${shell}"
+    fi
+    ok "system user"
+}
+
+check_permissions() {
+    local config_owner state_owner
+    config_owner=$(stat -c '%U:%G %a' "$CONFIG")
+    state_owner=$(stat -c '%U:%G %a' "$STATE")
+    if [[ "$config_owner" != "root:lazy-catalog 640" ]]; then
+        die "config is ${config_owner}"
+    fi
+    if [[ "$state_owner" != "lazy-catalog:lazy-catalog 750" ]]; then
+        die "state dir is ${state_owner}"
+    fi
+    ok "config and state ownership and modes"
+}
+
+check_units_inactive() {
+    local unit
+    for unit in lazy-catalog-serve.service lazy-catalog-update.service \
+        lazy-catalog-update.timer lazy-catalog-update.path; do
+        if systemctl is-active --quiet "$unit"; then
+            die "${unit} is active after install"
+        fi
+    done
+    ok "no unit active after install"
+}
+
+check_update() {
+    rm -rf "$FIXTURE"
+    mkdir -p "$FIXTURE/Heat (1995)" "$FIXTURE/Alien (1979)"
+    touch "$FIXTURE/Heat (1995)/Heat (1995).mkv"
+    touch "$FIXTURE/Alien (1979)/Alien (1979).mkv"
+    chown -R lazy-catalog:lazy-catalog "$FIXTURE"
+    set_library_root "$FIXTURE"
+    systemctl start lazy-catalog-update.service
+    wait_for 60 "CONTENTS.md never mentioned Heat" contents_mentions Heat
+    ok "update writes CONTENTS.md"
+}
+
+check_serve() {
+    lazy-catalog install --system
+    systemctl enable --now lazy-catalog-serve.service
+    wait_for 15 "the page did not appear within 15s" page_served
+    ok "serve returns HTML"
+}
+
+check_instant_refresh() {
+    mkdir -p "$FIXTURE/Arrival (2016)"
+    touch "$FIXTURE/Arrival (2016)/Arrival (2016).mkv"
+    chown -R lazy-catalog:lazy-catalog "$FIXTURE/Arrival (2016)"
+    wait_for 60 "CONTENTS.md never mentioned Arrival" contents_mentions Arrival
+    ok "path unit refreshes the catalogue"
+}
+
+check_reinstall() {
+    python3 -c '
+import json, sys
+path = sys.argv[1]
+with open(path, encoding="utf-8") as fh:
+    cfg = json.load(fh)
+cfg["smoke_marker"] = "present"
+with open(path, "w", encoding="utf-8") as fh:
+    json.dump(cfg, fh, indent=2, sort_keys=True)
+    fh.write("\n")
+' "$CONFIG"
+    apt-get install --reinstall -y "$DEB" >/dev/null
+    python3 -c '
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as fh:
+    cfg = json.load(fh)
+if cfg.get("smoke_marker") != "present":
+    raise SystemExit("smoke_marker was lost on reinstall")
+' "$CONFIG"
+    local config_owner
+    config_owner=$(stat -c '%U:%G %a' "$CONFIG")
+    if [[ "$config_owner" != "root:lazy-catalog 640" ]]; then
+        die "config changed to ${config_owner}"
+    fi
+    wait_for 15 "serve is not active after reinstall" \
+        service_active lazy-catalog-serve.service
+    ok "reinstall keeps the config and the running service"
+}
+
+check_remove() {
+    apt-get remove -y lazy-catalog >/dev/null
+    wait_for 30 "serve is still active after remove" \
+        service_inactive lazy-catalog-serve.service
+    if [[ ! -f "$CONFIG" ]]; then
+        die "config was removed"
+    fi
+    ok "remove stops serve and keeps the config"
+}
+
+check_purge() {
+    apt-get install -y "$DEB" >/dev/null
+    systemctl enable --now lazy-catalog-serve.service
+    apt-get purge -y lazy-catalog >/dev/null
+    if [[ -e "$CONFIG" ]]; then
+        die "config still exists after purge"
+    fi
+    if [[ -e "$STATE" ]]; then
+        die "${STATE} still exists after purge"
+    fi
+    if [[ -e "$DROPIN_DIR" ]]; then
+        die "${DROPIN_DIR} still exists after purge"
+    fi
+    getent passwd lazy-catalog >/dev/null
+    ok "purge removes state and keeps the user"
+}
+
+run_check "install package" check_install
+run_check "system user" check_user
+run_check "config and state ownership and modes" check_permissions
+run_check "no unit active after install" check_units_inactive
+run_check "update writes CONTENTS.md" check_update
+run_check "serve returns HTML" check_serve
+run_check "path unit refreshes the catalogue" check_instant_refresh
+run_check "reinstall keeps the config and the running service" check_reinstall
+run_check "remove stops serve and keeps the config" check_remove
+run_check "purge removes state and keeps the user" check_purge
