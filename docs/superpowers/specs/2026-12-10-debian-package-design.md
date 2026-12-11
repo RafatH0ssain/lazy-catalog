@@ -114,7 +114,8 @@ All system units set `User=lazy-catalog`, `Group=lazy-catalog` and
 - `lazy-catalog-serve.service`: `lazy-catalog serve --no-open`,
   `Restart=on-failure`, `After=network-online.target`.
 - `lazy-catalog-update.path` (decided by Rafat 2026-12-10: keep instant
-  refresh): shipped with no `PathChanged=` lines. `lazy-catalog install --system`
+  refresh): shipped watching only `/etc/lazy-catalog/config.json` (systemd
+  refuses a path unit with no path; found while planning). `lazy-catalog install --system`
   reads the roots from `/etc/lazy-catalog/config.json`, writes them as a drop-in
   at `/etc/systemd/system/lazy-catalog-update.path.d/roots.conf`, runs
   `systemctl daemon-reload` and restarts the path unit. Run as root after
