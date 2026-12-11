@@ -1,0 +1,15 @@
+Source: lazy-catalog
+Section: utils
+Priority: optional
+Maintainer: Rafat Hossain <rafathossain@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13), dh-python, python3-all, python3-setuptools, pybuild-plugin-pyproject
+Standards-Version: 4.7.0
+Rules-Requires-Root: no
+Homepage: https://github.com/RafatH0ssain/lazy-catalog
+
+Package: lazy-catalog
+Architecture: all
+Depends: ${python3:Depends}, ${misc:Depends}
+Recommends: ffmpeg
+Description: Catalogue a local film and TV library
+ Catalogue a local film and TV library into Markdown and a browsable page.
