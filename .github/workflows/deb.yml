@@ -20,7 +20,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends \
             git ca-certificates dpkg-dev build-essential devscripts debhelper \
-            dh-python python3-all python3-setuptools pybuild-plugin-pyproject \
+            dh-python python3-all python3-setuptools pybuild-plugin-pyproject help2man \
             lintian ffmpeg
       - uses: actions/checkout@v4
       - name: Build the .deb

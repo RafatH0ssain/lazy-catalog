@@ -1,5 +1,7 @@
 #!/usr/bin/make -f
 
+include /usr/share/dpkg/pkg-info.mk
+
 # pybuild points http_proxy at a dead port during tests and exempts only
 # "localhost"; the serve tests talk to 127.0.0.1, so exempt that too.
 export no_proxy = localhost,127.0.0.1
@@ -12,3 +14,11 @@ export PYBUILD_AFTER_TEST=rm -rf {build_dir}/tests
 
 override_dh_installsystemd:
 	dh_installsystemd --no-enable --no-start
+
+# lintian wants a man page; generate it from --help so it can't go stale.
+# Runs the entry point just installed into the package tree.
+execute_after_dh_auto_install:
+	PYTHONPATH=debian/lazy-catalog/usr/lib/python3/dist-packages \
+	help2man --no-info --no-discard-stderr --version-string=$(DEB_VERSION) \
+	  --name="catalogue a local film and TV library" \
+	  --output=debian/lazy-catalog.1 debian/lazy-catalog/usr/bin/lazy-catalog
