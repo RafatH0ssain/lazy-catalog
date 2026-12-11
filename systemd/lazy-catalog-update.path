@@ -1,0 +1,9 @@
+[Unit]
+Description=Update lazy-catalog when its configuration changes
+
+[Path]
+PathChanged=/etc/lazy-catalog/config.json
+Unit=lazy-catalog-update.service
+
+[Install]
+WantedBy=paths.target

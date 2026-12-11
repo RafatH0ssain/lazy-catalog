@@ -1,0 +1,5 @@
+lazy-catalog (0.1.0) unstable; urgency=medium
+
+  * Package lazy-catalog as a system service.
+
+ -- Rafat Hossain <rafathossain@users.noreply.github.com>  Thu, 10 Dec 2026 00:00:00 +0000
