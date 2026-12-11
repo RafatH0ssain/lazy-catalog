@@ -16,3 +16,5 @@ dist/
 # macOS
 .DS_Store
 .preview.html
+# The packaged default config: empty keys, safe to commit.
+!debian/config.json
