@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import os
 import re
 import sys
 from pathlib import Path
@@ -624,8 +625,20 @@ def cmd_delete(args: argparse.Namespace) -> int:
     return delete_title(config.load(), " ".join(args.name), force=args.force)
 
 
+def _require_root() -> bool:
+    if os.geteuid() != 0:
+        _say("Run this with sudo: it writes to /etc/systemd/system.")
+        return False
+    return True
+
+
 def cmd_install(args: argparse.Namespace) -> int:
     from . import install as installer
+
+    if args.system:
+        if not _require_root():
+            return 1
+        os.environ.setdefault("LAZY_CATALOG_CONFIG", str(installer.SYSTEM_CONFIG))
 
     cfg = config.load()
     roots = config.library_roots(cfg)
@@ -633,6 +646,16 @@ def cmd_install(args: argparse.Namespace) -> int:
         if not root.is_dir():
             _say("Library folder {} doesn't exist yet.".format(root))
             return 1
+
+    if args.system:
+        ok, detail = installer.install_system(roots)
+        if not ok:
+            _say(detail)
+            return 1
+        _say("Watching {}".format(", ".join(str(root) for root in roots)))
+        _say("Drop-in: {}".format(detail))
+        _say("Logs: journalctl -u lazy-catalog-update -u lazy-catalog-serve")
+        return 0
 
     repo = Path(__file__).resolve().parent.parent
     ok, detail = installer.install(roots, repo, config.config_path())
@@ -649,6 +672,16 @@ def cmd_install(args: argparse.Namespace) -> int:
 
 def cmd_uninstall(args: argparse.Namespace) -> int:
     from . import install as installer
+
+    if args.system:
+        if not _require_root():
+            return 1
+        ok, detail = installer.uninstall_system()
+        if detail == "nothing installed":
+            _say("Nothing installed.")
+        else:
+            _say("Removed {}.".format(detail))
+        return 0 if ok else 1
 
     ok, detail = installer.uninstall()
     _say("Stopped watching. Removed {}".format(detail))
@@ -875,9 +908,16 @@ def build_parser() -> argparse.ArgumentParser:
     remover.add_argument("--force", action="store_true",
                          help="skip the confirmation")
 
-    subparsers.add_parser(
-        "install", help="watch the library and serve the page (systemd user units)")
-    subparsers.add_parser("uninstall", help="stop watching the library")
+    installer_cmd = subparsers.add_parser(
+        "install", help="watch the library and serve the page (systemd units)")
+    installer_cmd.add_argument(
+        "--system", action="store_true",
+        help="install the packaged system units (run with sudo)")
+    uninstaller_cmd = subparsers.add_parser(
+        "uninstall", help="stop watching the library")
+    uninstaller_cmd.add_argument(
+        "--system", action="store_true",
+        help="remove the system path-unit drop-in (run with sudo)")
 
     sub_cmd = subparsers.add_parser("subs", help="download missing subtitles")
     sub_cmd.add_argument("--lang", action="append",
