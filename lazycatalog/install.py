@@ -29,6 +29,10 @@ SERVE_SERVICE = "{}-serve.service".format(PREFIX)
 UNITS = (UPDATE_PATH, UPDATE_TIMER, SERVE_SERVICE)
 FILES = (UPDATE_SERVICE,) + UNITS
 
+SYSTEM_CONFIG = Path("/etc/lazy-catalog/config.json")
+SYSTEM_DROPIN = Path(
+    "/etc/systemd/system/lazy-catalog-update.path.d/roots.conf")
+
 
 def unit_dir() -> Path:
     base = os.environ.get("XDG_CONFIG_HOME") or "~/.config"
@@ -107,14 +111,50 @@ def build_units(roots: List[Path], repo: Path, config_path: Path,
     }
 
 
-def _systemctl(args: List[str]) -> Tuple[int, str]:
+def _systemctl(args: List[str], user: bool = True) -> Tuple[int, str]:
+    command = ["systemctl"] + (["--user"] if user else []) + args
     try:
-        done = subprocess.run(["systemctl", "--user"] + args,
-                              stdout=subprocess.PIPE,
+        done = subprocess.run(command, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, timeout=30)
     except (OSError, subprocess.SubprocessError) as exc:
         return 1, str(exc)
     return done.returncode, done.stdout.decode("utf-8", "replace").strip()
+
+
+def build_roots_dropin(roots: List[Path]) -> str:
+    """Render the path-unit drop-in that adds each library root."""
+    return _render("[Path]", *["PathChanged={}".format(root) for root in roots])
+
+
+def install_system(roots: List[Path],
+                   dropin: Path = SYSTEM_DROPIN) -> Tuple[bool, str]:
+    """Write the roots drop-in and restart the packaged path unit."""
+    dropin.parent.mkdir(parents=True, exist_ok=True)
+    dropin.write_text(build_roots_dropin(roots), encoding="utf-8")
+
+    _systemctl(["daemon-reload"], user=False)
+    code, output = _systemctl(["enable", UPDATE_PATH], user=False)
+    if code != 0:
+        return False, "systemctl enable failed: {}".format(output)
+    code, output = _systemctl(["restart", UPDATE_PATH], user=False)
+    if code != 0:
+        return False, "systemctl restart failed: {}".format(output)
+    return True, str(dropin)
+
+
+def uninstall_system(dropin: Path = SYSTEM_DROPIN) -> Tuple[bool, str]:
+    """Stop watching the roots and remove the drop-in."""
+    if not dropin.is_file():
+        return True, "nothing installed"
+
+    _systemctl(["disable", "--now", UPDATE_PATH], user=False)
+    dropin.unlink()
+    try:
+        dropin.parent.rmdir()
+    except OSError:
+        pass  # Keep the directory if another drop-in still lives there.
+    _systemctl(["daemon-reload"], user=False)
+    return True, "removed {}".format(dropin)
 
 
 def install(roots: List[Path], repo: Path, config_path: Path) -> Tuple[bool, str]:
