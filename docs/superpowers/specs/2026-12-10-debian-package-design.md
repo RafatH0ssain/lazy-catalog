@@ -122,7 +122,8 @@ All system units set `User=lazy-catalog`, `Group=lazy-catalog` and
   editing the library paths; `lazy-catalog uninstall --system` removes the
   drop-in, and `postrm purge` removes it too. Reuses the root list and rendering
   in `install.py`, with tests like the existing ones.
-- `dh_installsystemd --no-enable --no-start` (builder's call, by the designer):
+- `dh_installsystemd --no-enable` (was `--no-enable --no-start`; the smoke test
+  showed `--no-start` leaves running units down after an upgrade):
   a fresh install has no library configured, so starting would only fail.
   `README` says: edit the config, then `systemctl enable --now
   lazy-catalog-update.timer lazy-catalog-serve.service`, then `lazy-catalog

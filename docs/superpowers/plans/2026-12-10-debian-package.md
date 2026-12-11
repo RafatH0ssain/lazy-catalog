@@ -16,7 +16,7 @@
 - Version `0.1.0` in both `pyproject.toml` and `debian/changelog`; source format `3.0 (native)`.
 - Paths: config `/etc/lazy-catalog/config.json` (root:lazy-catalog 0640, conffile); state `/var/lib/lazy-catalog` (lazy-catalog:lazy-catalog 0750); units in `/usr/lib/systemd/system/`; drop-in `/etc/systemd/system/lazy-catalog-update.path.d/roots.conf`.
 - System user `lazy-catalog`, nologin, home `/var/lib/lazy-catalog`; never deleted on purge.
-- `dh_installsystemd --no-enable --no-start`.
+- `dh_installsystemd --no-enable` (originally `--no-start` too; dropped after the smoke test caught units left down after reinstall).
 - `lintian --fail-on error,warning` passes; every override carries a comment saying why.
 - No hand-written `adduser`/`systemctl enable` in maintainer scripts.
 - **Never install the package on tuf's host.** Test in an OrbStack machine or CI only.
