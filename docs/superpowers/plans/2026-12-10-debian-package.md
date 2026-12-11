@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-10-debian-package-design.md`
 
+**Status (2026-12-10):** all six tasks done on `debian-package`. Deviations are listed under "As built" in the spec. The smoke test's proof-of-failure tripped at check 5 (update renders the page), not check 6.
+
 ## Global Constraints
 
 - Zero runtime Python dependencies; `requires-python = ">=3.9"` unchanged.

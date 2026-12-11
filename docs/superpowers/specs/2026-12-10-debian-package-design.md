@@ -185,3 +185,30 @@ Written as `docs/debian-migration.md`, run by Rafat one command at a time:
 - Whether `page.html` is fixed with `package-data` in `pyproject.toml` or a
   `MANIFEST.in` (prefer `package-data`).
 - Where `debian/` documentation lives (`README.Debian` is conventional).
+
+## As built (2026-12-10)
+
+Implemented on branch `debian-package`. Built and linted in an Ubuntu 26.04.1
+VM (OrbStack); the ten smoke checks and the tuf migration were rehearsed there.
+What changed from the design, each found by building or installing for real:
+
+- **`--no-start` dropped.** It stopped running units on reinstall and never
+  restarted them. `--no-enable` alone gives the wanted behaviour, because
+  `deb-systemd-invoke` only starts enabled units.
+- **Path unit** ships watching the config file; systemd refuses a path unit
+  with no path. The drop-in adds the library roots.
+- **Service user:** compat 13's sequence has no `dh_installsysusers`, so
+  `debian/rules` runs it before `dh_installtmpfiles` (the user must exist
+  before tmpfiles chowns to it).
+- **Build-time tests:** pybuild points `http_proxy` at a dead port and exempts
+  only `localhost`; `debian/rules` adds `127.0.0.1` to `no_proxy`.
+- **`debian/config.json`** was git-ignored by the repo-wide `config.json` rule
+  (which protects real keys); now explicitly un-ignored. It holds no keys.
+- **Man page** generated with help2man at build time (lintian
+  `no-manual-page`).
+- **`page.html`** was indeed missing from built packages; now package data.
+  Both the build's own test run and the smoke test fail without it.
+- **Trash on tuf** must be `/srv/media/.trash`: deletes are renames and
+  `/var/lib` is a different volume from `/srv`.
+- **Ubuntu 26.04's `/usr/bin/test -w`** (Rust coreutils) ignores ACLs; the
+  migration guide checks write access with a real write.

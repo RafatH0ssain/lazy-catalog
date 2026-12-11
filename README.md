@@ -17,6 +17,9 @@ runs the tests.
 
 ## Debian/Ubuntu
 
-I also package it as a `.deb` that runs as a system service. `dpkg-buildpackage -us -uc -b`
-builds it; setup order is in [debian/README.Debian](debian/README.Debian), and moving tuf over
-is in [docs/debian-migration.md](docs/debian-migration.md).
+I also package it as a `.deb` that runs as a system service under its own user. Each tagged
+release attaches the `.deb`; `dpkg-buildpackage -us -uc -b` builds it locally. CI builds it on
+Ubuntu 26.04, runs lintian, then installs, runs, reinstalls, removes and purges it on a machine
+with real systemd ([scripts/deb-smoke-test](scripts/deb-smoke-test)). Setup is in
+[debian/README.Debian](debian/README.Debian), and moving tuf over is in
+[docs/debian-migration.md](docs/debian-migration.md).
