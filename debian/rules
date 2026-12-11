@@ -12,6 +12,11 @@ export PYBUILD_AFTER_TEST=rm -rf {build_dir}/tests
 %:
 	dh $@ --with python3 --buildsystem=pybuild
 
+# Compat 13's sequence doesn't include dh_installsysusers (compat 14 does).
+# The user must exist before tmpfiles chowns anything to it, so run it first.
+execute_before_dh_installtmpfiles:
+	dh_installsysusers
+
 override_dh_installsystemd:
 	dh_installsystemd --no-enable --no-start
 
