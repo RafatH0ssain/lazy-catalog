@@ -16,9 +16,10 @@ override_dh_installsystemd:
 	dh_installsystemd --no-enable --no-start
 
 # lintian wants a man page; generate it from --help so it can't go stale.
-# Runs the entry point just installed into the package tree.
+# Runs the entry point just installed into the package tree, importing the
+# module from the source tree (dh_python3 hasn't moved it into place yet).
 execute_after_dh_auto_install:
-	PYTHONPATH=debian/lazy-catalog/usr/lib/python3/dist-packages \
+	PYTHONPATH=$(CURDIR) \
 	help2man --no-info --no-discard-stderr --version-string=$(DEB_VERSION) \
 	  --name="catalogue a local film and TV library" \
 	  --output=debian/lazy-catalog.1 debian/lazy-catalog/usr/bin/lazy-catalog
