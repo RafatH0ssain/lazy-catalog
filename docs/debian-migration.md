@@ -140,10 +140,13 @@ directories still get it.
 Check the service user can write:
 
 ```bash
-sudo -u lazy-catalog test -w /srv/media/tv && echo ok
+sudo -u lazy-catalog touch /srv/media/tv/.probe && sudo rm /srv/media/tv/.probe && echo ok
 ```
 
-Expect `ok`. Repeat with `/srv/media/movies`.
+Expect `ok`. Repeat with `/srv/media/movies` and `/srv/media/.trash`. (Not
+`test -w`: on Ubuntu 26.04 `/usr/bin/test` is the Rust coreutils and, as of
+26.04.1, reports no write access from the mode bits even when the ACL grants it.
+A real write is the honest check.)
 
 ## 6. Enable the system units
 
