@@ -17,8 +17,12 @@ export PYBUILD_AFTER_TEST=rm -rf {build_dir}/tests
 execute_before_dh_installtmpfiles:
 	dh_installsysusers
 
+# --no-enable: a fresh install has no library configured, so nothing should
+# run until the admin enables it. No --no-start: deb-systemd-invoke only
+# starts enabled units, so this still starts nothing on first install, but
+# restarts what was running after an upgrade (--no-start would leave it down).
 override_dh_installsystemd:
-	dh_installsystemd --no-enable --no-start
+	dh_installsystemd --no-enable
 
 # lintian wants a man page; generate it from --help so it can't go stale.
 # Runs the entry point just installed into the package tree, importing the
