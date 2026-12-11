@@ -124,7 +124,8 @@ All system units set `User=lazy-catalog`, `Group=lazy-catalog` and
 - `dh_installsystemd --no-enable --no-start` (builder's call, by the designer):
   a fresh install has no library configured, so starting would only fail.
   `README` says: edit the config, then `systemctl enable --now
-  lazy-catalog-update.timer lazy-catalog-serve.service`. On upgrade, units that
+  lazy-catalog-update.timer lazy-catalog-serve.service`, then `lazy-catalog
+  install --system` (which also enables the path unit). On upgrade, units that
   were running are restarted.
 
 ### Maintainer scripts
