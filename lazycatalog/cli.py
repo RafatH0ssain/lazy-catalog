@@ -688,6 +688,65 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
+def cmd_offer(args: argparse.Namespace) -> int:
+    """Ask about missing subtitles, or manage the LaunchAgent that does."""
+    from . import offer, subs
+
+    if sys.platform != "darwin":
+        _say("Offering subtitles needs macOS.")
+        return 1
+
+    if args.uninstall:
+        ok, detail = offer.uninstall()
+        if not ok:
+            _say(detail)
+            return 1
+        if detail == "nothing installed":
+            _say("Nothing installed.")
+        else:
+            _say("Stopped offering subtitles. Removed {}.".format(detail))
+        return 0
+
+    cfg = config.load()
+
+    if args.install:
+        if not cfg.get("offer_subtitles"):
+            _say('Set "offer_subtitles": true in {} first.'.format(
+                config.config_path()))
+            return 1
+        if not subs.available():
+            _say("subliminal isn't installed. Add it with:")
+            _say("    uv tool install subliminal")
+            return 1
+        ok, detail = offer.install()
+        if not ok:
+            _say(detail)
+            return 1
+        _say("Offering subtitles every 5 minutes. Plist: {}".format(detail))
+        return 0
+
+    if not cfg.get("offer_subtitles"):
+        _say('Offering subtitles is off. Set "offer_subtitles": true in {}.'.format(
+            config.config_path()))
+        return 0
+    if not subs.available():
+        _say("subliminal isn't installed. Add it with:")
+        _say("    uv tool install subliminal")
+        return 1
+
+    # A lock beside offers.json keeps a launchd run and a manual one from
+    # putting two dialogs for the same title on screen.
+    try:
+        with held(offer.lock_path()):
+            offer.check(cfg, offer.ask_dialog, offer.notify_mac)
+    except AlreadyRunning:
+        return 0
+    except (offer.StateError, offer.DialogError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    return 0
+
+
 def cmd_subs(args: argparse.Namespace) -> int:
     from . import scan, subs
     from .cache import Cache
@@ -933,6 +992,14 @@ def build_parser() -> argparse.ArgumentParser:
                          help="series only")
     sub_cmd.set_defaults(kind=None)
 
+    offer_cmd = subparsers.add_parser(
+        "offer", help="ask about missing subtitles (macOS)")
+    offer_group = offer_cmd.add_mutually_exclusive_group()
+    offer_group.add_argument("--install", action="store_true",
+                             help="run the check every 5 minutes via launchd")
+    offer_group.add_argument("--uninstall", action="store_true",
+                             help="stop the launchd job and remove its plist")
+
     nfo_cmd = subparsers.add_parser(
         "nfo", help="write .nfo sidecars for Jellyfin, Kodi and Plex")
     nfo_cmd.add_argument("--quiet", action="store_true")
@@ -963,6 +1030,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         "install": cmd_install,
         "uninstall": cmd_uninstall,
         "subs": cmd_subs,
+        "offer": cmd_offer,
         "nfo": cmd_nfo,
         "suggest-renames": cmd_suggest_renames,
     }

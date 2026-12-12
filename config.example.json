@@ -6,5 +6,6 @@
   "ollama_model": "gemma3:12b",
   "suggest_model": "gemma4:12b",
   "language": "en-US",
-  "subtitle_languages": ["en"]
+  "subtitle_languages": ["en"],
+  "offer_subtitles": false
 }

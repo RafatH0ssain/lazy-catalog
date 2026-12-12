@@ -40,6 +40,8 @@ DEFAULTS: Dict[str, Any] = {
     "suggest_model": "gemma4:12b",
     "language": "en-US",
     "subtitle_languages": ["en"],
+    # Off by default: a background job that opens a dialog is a surprise.
+    "offer_subtitles": False,
     # Serving the page. 127.0.0.1 keeps it on this machine; bind to the LAN
     # address to open it from other devices on the home network.
     "serve_host": "127.0.0.1",
