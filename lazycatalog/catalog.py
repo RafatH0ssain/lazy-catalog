@@ -222,6 +222,9 @@ def _settle(
                 still.append(record["key"])
                 continue
             if signature and signature == record.get("signature"):
+                # The facts were read before the wait, when files may still
+                # have been arriving.
+                _apply_local_facts(record, entry)
                 record["status"] = "ready"
                 report("settled: {}".format(record["key"]))
             else:

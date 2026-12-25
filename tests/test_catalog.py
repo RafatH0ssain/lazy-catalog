@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from lazycatalog import catalog, config, render_md, trash
@@ -141,6 +142,21 @@ class CatalogTest(unittest.TestCase):
         seen = []
         self.run_update(enrich=lambda r, e: seen.append(r["key"]))
         self.assertNotIn("Closer (2004)", seen)
+
+    def test_episodes_that_arrive_while_settling_are_counted(self):
+        self.run_update()
+        make(self.root, "Show (2013) Season 3/Show - S03E01.mkv")
+
+        def finish_copying(_seconds):
+            make(self.root, "Show (2013) Season 3/Show - S03E02.mkv")
+
+        with mock.patch.object(catalog.time, "sleep", finish_copying):
+            self.run_update(settle_rounds=2)
+        record = self.cache().get("Show (2013) Season 3")
+        self.assertEqual(record["status"], "ready")
+        self.assertEqual(record["episode_count"], 2)
+        self.assertEqual(record["seasons"], {"3": 2})
+        self.assertEqual(record["total_size"], 2048)
 
     def test_local_facts_refresh_even_for_settled_titles(self):
         self.run_update()
